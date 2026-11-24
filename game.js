@@ -68,52 +68,106 @@ Save.load();
 
 // ============================================================== audio (synthesised)
 const Sound = {
-  ac: null, master: null, noise: null, on: Save.data.sound,
+  ac: null, master: null, wet: null, noise: null, on: Save.data.sound, pv: 1, send: 0,
   init() {
     if (this.ac) { if (this.ac.state === 'suspended') this.ac.resume(); return; }
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       this.ac = new AC();
-      this.master = this.ac.createGain(); this.master.gain.value = 0.45; this.master.connect(this.ac.destination);
+      // master -> compressor (keeps stacked hits punchy without clipping)
+      const comp = this.ac.createDynamicsCompressor();
+      comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 5; comp.attack.value = 0.002; comp.release.value = 0.18;
+      comp.connect(this.ac.destination);
+      this.master = this.ac.createGain(); this.master.gain.value = 0.5; this.master.connect(comp);
       const len = this.ac.sampleRate; const b = this.ac.createBuffer(1, len, this.ac.sampleRate); const d = b.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       this.noise = b;
+      // small generated room reverb, used as a send for big impacts
+      const rl = Math.floor(this.ac.sampleRate * 1.1), ir = this.ac.createBuffer(2, rl, this.ac.sampleRate);
+      for (let ch = 0; ch < 2; ch++) { const id = ir.getChannelData(ch); for (let i = 0; i < rl; i++) id[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / rl, 3.2); }
+      const conv = this.ac.createConvolver(); conv.buffer = ir;
+      this.wet = this.ac.createGain(); this.wet.gain.value = 0.55; this.wet.connect(conv); conv.connect(this.master);
     } catch (e) { this.ac = null; }
   },
   env(g, t, a, peak, dec) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + dec); },
+  out(g) { g.connect(this.master); if (this.send > 0) { const s = this.ac.createGain(); s.gain.value = this.send; g.connect(s); s.connect(this.wet); } },
   tone(type, f0, f1, dur, vol, delay = 0) {
     const ac = this.ac, t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
-    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
-    this.env(g, t, 0.005, vol, dur); o.connect(g); g.connect(this.master); o.start(t); o.stop(t + dur + 0.05);
+    o.type = type; o.frequency.setValueAtTime(f0 * this.pv, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1 * this.pv), t + dur);
+    this.env(g, t, 0.004, vol, dur); o.connect(g); this.out(g); o.start(t); o.stop(t + dur + 0.05);
   },
   hiss(dur, vol, type, f0, f1, q = 1, delay = 0) {
     const ac = this.ac, t = ac.currentTime + delay, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
     s.buffer = this.noise; f.type = type; f.Q.value = q;
-    f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
-    this.env(g, t, 0.004, vol, dur); s.connect(f); f.connect(g); g.connect(this.master); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05);
+    f.frequency.setValueAtTime(f0 * this.pv, t); f.frequency.exponentialRampToValueAtTime(f1 * this.pv, t + dur);
+    this.env(g, t, 0.003, vol, dur); s.connect(f); f.connect(g); this.out(g); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05);
   },
-  play(n) {
+  // opt: { el: element layer, n: combo count, blade: true for edged weapons }
+  play(n, opt = {}) {
     if (!this.on || !this.ac) return;
+    const varied = !['ui', 'win', 'lose', 'rank', 'tick'].includes(n);
+    this.pv = varied ? rand(0.93, 1.07) : 1; this.send = 0;
     try {
       switch (n) {
-        case 'swing': this.hiss(0.12, 0.22, 'bandpass', 3200, 700, 2); break;
-        case 'hit': this.tone('sine', 190, 55, 0.13, 0.5); this.hiss(0.07, 0.28, 'lowpass', 3000, 400); break;
-        case 'heavy': this.tone('sine', 140, 38, 0.26, 0.7); this.hiss(0.16, 0.4, 'lowpass', 2500, 200); this.tone('square', 90, 40, 0.12, 0.07); break;
+        case 'swing': this.hiss(0.12, 0.22, 'bandpass', 3200, 700, 2); this.hiss(0.08, 0.08, 'highpass', 5000, 2500, 1, 0.02); break;
+        case 'swingHeavy': this.hiss(0.22, 0.32, 'bandpass', 2200, 260, 1.6); this.tone('sine', 220, 90, 0.18, 0.08); break;
+        case 'hit':
+          this.tone('sine', 200, 58, 0.13, 0.55);
+          this.hiss(0.05, 0.34, 'highpass', 4200, 2200, 0.8);
+          this.hiss(0.09, 0.26, 'lowpass', 2800, 350);
+          this.tone('square', 900, 260, 0.03, 0.05);
+          break;
+        case 'heavy':
+          this.send = 0.35;
+          this.tone('sine', 150, 34, 0.34, 0.85);
+          this.hiss(0.06, 0.4, 'highpass', 3600, 1800, 0.7);
+          this.hiss(0.24, 0.5, 'lowpass', 2600, 140);
+          this.tone('square', 85, 38, 0.16, 0.1);
+          break;
+        case 'finisher':
+          this.send = 0.6;
+          this.tone('sine', 120, 28, 0.6, 0.9);
+          this.hiss(0.08, 0.45, 'highpass', 5000, 2000, 0.7);
+          this.hiss(0.45, 0.5, 'lowpass', 3000, 90);
+          this.tone('triangle', 2400, 1900, 0.45, 0.05, 0.02);
+          this.tone('sawtooth', 300, 60, 0.35, 0.06);
+          break;
+        case 'slice': this.hiss(0.09, 0.24, 'bandpass', 6500, 2400, 3); this.tone('triangle', 1900, 1300, 0.07, 0.045); break;
+        case 'el':
+          switch (opt.el) {
+            case 'water': this.hiss(0.2, 0.22, 'bandpass', 1800, 380, 2.2, 0.01); this.tone('sine', 520, 1300, 0.07, 0.07, 0.02); break;
+            case 'blossom': this.tone('triangle', 1320, 1320, 0.22, 0.05, 0.01); this.tone('triangle', 1760, 1760, 0.26, 0.04, 0.04); break;
+            case 'thunder': this.hiss(0.12, 0.24, 'highpass', 3000, 7500, 1, 0.005); this.tone('square', 1400, 180, 0.09, 0.045); break;
+            case 'shadow': this.tone('sawtooth', 130, 55, 0.24, 0.07); this.hiss(0.22, 0.2, 'lowpass', 700, 90); break;
+            case 'fire': this.hiss(0.28, 0.26, 'lowpass', 3400, 500, 1.2); this.hiss(0.15, 0.1, 'highpass', 6000, 3000, 1, 0.05); break;
+            case 'frost': this.tone('sine', 2600, 2500, 0.13, 0.05, 0.01); this.tone('sine', 3500, 3400, 0.1, 0.04, 0.05); this.hiss(0.06, 0.12, 'highpass', 6000, 4000); break;
+          }
+          break;
+        case 'tick': { const k = Math.min(opt.n || 0, 30); this.tone('triangle', 520 * Math.pow(2, k / 14), 520 * Math.pow(2, k / 14) * 1.02, 0.07, 0.05); break; }
+        case 'rank':
+          this.send = 0.5;
+          [0, 4, 7, 12].forEach((s, i) => this.tone('triangle', 523 * Math.pow(2, s / 12), 523 * Math.pow(2, s / 12), 0.22, 0.09, i * 0.055));
+          this.hiss(0.5, 0.12, 'highpass', 4000, 9000, 1, 0.1);
+          break;
+        case 'launch': this.tone('sine', 180, 760, 0.22, 0.12); this.hiss(0.22, 0.24, 'bandpass', 500, 3500, 1.2); break;
+        case 'land': this.tone('sine', 95, 38, 0.18, 0.5); this.hiss(0.14, 0.25, 'lowpass', 1200, 120); break;
+        case 'bounce': this.send = 0.3; this.tone('sine', 110, 30, 0.35, 0.8); this.hiss(0.3, 0.45, 'lowpass', 2200, 100); this.hiss(0.05, 0.3, 'highpass', 3000, 1500); break;
         case 'skill': this.tone('sawtooth', 260, 880, 0.2, 0.06); this.hiss(0.24, 0.16, 'bandpass', 800, 4000, 1.5); break;
-        case 'proj': this.tone('triangle', 640, 200, 0.25, 0.12); break;
+        case 'proj': this.tone('triangle', 640, 200, 0.25, 0.12); this.hiss(0.2, 0.1, 'bandpass', 2000, 600, 1.5); break;
         case 'zap': this.hiss(0.2, 0.3, 'highpass', 2000, 6000); this.tone('square', 800, 100, 0.15, 0.05); break;
-        case 'boom': this.tone('sine', 90, 30, 0.5, 0.8); this.hiss(0.45, 0.45, 'lowpass', 1500, 100); break;
+        case 'boom': this.send = 0.4; this.tone('sine', 90, 30, 0.5, 0.8); this.hiss(0.45, 0.45, 'lowpass', 1500, 100); break;
         case 'dash': this.hiss(0.15, 0.2, 'bandpass', 1200, 4000, 1); break;
         case 'jump': this.tone('sine', 300, 520, 0.09, 0.08); break;
-        case 'ult': [220, 277, 330, 440].forEach((f, i) => this.tone('sawtooth', f, f * 1.5, 0.9, 0.045, i * 0.03)); this.hiss(1, 0.22, 'bandpass', 300, 5000, 1); break;
-        case 'ko': this.tone('sawtooth', 400, 60, 0.8, 0.1); this.tone('sine', 120, 30, 0.8, 0.5); break;
+        case 'ult': this.send = 0.4; [220, 277, 330, 440].forEach((f, i) => this.tone('sawtooth', f, f * 1.5, 0.9, 0.045, i * 0.03)); this.hiss(1, 0.22, 'bandpass', 300, 5000, 1); break;
+        case 'ko': this.send = 0.5; this.tone('sawtooth', 400, 60, 0.8, 0.1); this.tone('sine', 120, 30, 0.8, 0.5); this.hiss(0.6, 0.3, 'lowpass', 2000, 80); break;
         case 'ui': this.tone('triangle', 660, 990, 0.08, 0.12); break;
         case 'swap': this.tone('triangle', 400, 1200, 0.18, 0.1); this.hiss(0.3, 0.14, 'highpass', 1500, 5000); break;
-        case 'fight': this.tone('sine', 110, 40, 0.6, 0.8); this.hiss(0.5, 0.35, 'bandpass', 600, 2000, 0.8); break;
+        case 'fight': this.send = 0.4; this.tone('sine', 110, 40, 0.6, 0.8); this.hiss(0.5, 0.35, 'bandpass', 600, 2000, 0.8); break;
         case 'win': [523, 659, 784, 1047].forEach((f, i) => this.tone('triangle', f, f, 0.3, 0.12, i * 0.12)); break;
         case 'lose': [392, 330, 262].forEach((f, i) => this.tone('triangle', f, f * 0.97, 0.4, 0.12, i * 0.18)); break;
       }
     } catch (e) { /* ignore audio errors */ }
+    this.pv = 1; this.send = 0;
   },
 };
 
@@ -167,7 +221,12 @@ const DIFFS = ['EASY', 'NORMAL', 'HARD'];
 const P = (lean, aF, aB, lF, lB, w, extra) => Object.assign({ lean, aF, aB, lF, lB, w, head: 0, bob: 0 }, extra || {});
 const POSES = {
   idle: P(0.10, [0.55, 1.55], [-0.25, 0.55], [0.32, 0.02], [-0.30, 0.0], 2.25),
-  idle2: P(0.14, [0.62, 1.45], [-0.2, 0.5], [0.40, -0.06], [-0.36, 0.06], 2.12),
+  idle2: P(0.15, [0.64, 1.45], [-0.18, 0.5], [0.42, -0.08], [-0.38, 0.08], 2.12, { bob: 4 }),
+  thrw: P(-0.15, [-0.5, 0.9], [0.4, 0.9], [0.35, 0.05], [-0.5, 0.0], 1.4),
+  thrs: P(0.55, [1.5, 1.6], [-1.0, -0.6], [1.05, 0.35], [-1.0, -0.4], 1.6),
+  dashs: P(0.6, [1.2, 1.9], [-1.3, -0.9], [1.0, 0.3], [-1.0, -0.4], 2.4),
+  slamw: P(-0.2, [3.0, 3.3], [-1.2, -0.6], [1.3, 0.2], [0.4, -0.7], 3.6),
+  slams: P(0.45, [0.5, 0.3], [-1.2, -0.7], [1.2, 0.4], [0.3, -0.5], 0.2),
   air: P(0.05, [1.9, 2.5], [-1.4, -0.8], [1.2, 0.1], [0.2, -0.9], 2.6),
   fall: P(0.0, [1.2, 1.8], [-1.0, -0.4], [0.6, 0.2], [-0.2, -0.5], 2.0),
   hurt: P(-0.35, [-0.4, 0.2], [-0.9, -0.4], [0.2, 0.1], [-0.4, -0.1], 0.5, { head: -0.4 }),
@@ -208,14 +267,27 @@ function ultHits() {
   return hits;
 }
 const ACTIONS = {
-  atk1: { dur: 0.30, trail: true, keys: [[0, 'idle'], [0.07, 'a1w'], [0.13, 'a1s'], [0.30, 'idle']],
-    hits: [{ t: 0.12, box: [0, 108, 40, 180], dmg: 26, kb: 120, stun: 0.34, arc: { r: 82, y: 120, a0: -2.3, span: 2.9 } }] },
-  atk2: { dur: 0.30, trail: true, keys: [[0, 'idle'], [0.07, 'a2w'], [0.13, 'a2s'], [0.30, 'idle']],
-    hits: [{ t: 0.12, box: [0, 108, 30, 195], dmg: 28, kb: 130, stun: 0.36, arc: { r: 82, y: 120, a0: 0.9, span: -2.9 } }] },
-  atk3: { dur: 0.46, trail: true, keys: [[0, 'idle'], [0.12, 'a3w'], [0.2, 'a3s'], [0.46, 'idle']],
-    hits: [{ t: 0.19, box: [0, 128, 0, 205], dmg: 44, kb: 430, pop: 380, stun: 0.5, heavy: true, arc: { r: 100, y: 130, a0: -1.9, span: 2.8, w: 30 } }] },
-  air: { dur: 0.34, trail: true, keys: [[0, 'air'], [0.07, 'airw'], [0.13, 'airs'], [0.34, 'fall']],
-    hits: [{ t: 0.12, box: [-10, 112, -40, 150], dmg: 30, kb: 200, stun: 0.42, arc: { r: 80, y: 100, a0: -1.8, span: 2.6 } }] },
+  // ground chain: atk1 > atk2 > (neutral) atk3 | (toward) thrust | (away) launch
+  atk1: { dur: 0.28, trail: true, keys: [[0, 'idle'], [0.06, 'a1w'], [0.12, 'a1s'], [0.28, 'idle']],
+    hits: [{ t: 0.11, box: [0, 120, 40, 200], dmg: 26, kb: 120, stun: 0.36, arc: { r: 88, y: 132, a0: -2.3, span: 2.9 } }] },
+  atk2: { dur: 0.28, trail: true, keys: [[0, 'idle'], [0.06, 'a2w'], [0.12, 'a2s'], [0.28, 'idle']],
+    hits: [{ t: 0.11, box: [0, 120, 30, 215], dmg: 28, kb: 130, stun: 0.4, arc: { r: 88, y: 132, a0: 0.9, span: -2.9 } }] },
+  atk3: { dur: 0.46, trail: true, name: 'TRIPLE CUT', swing: 'swingHeavy', keys: [[0, 'idle'], [0.12, 'a3w'], [0.2, 'a3s'], [0.46, 'idle']],
+    hits: [{ t: 0.19, box: [0, 140, 0, 225], dmg: 44, kb: 430, pop: 380, stun: 0.5, heavy: true, fin: true, arc: { r: 108, y: 140, a0: -1.9, span: 2.8, w: 32 } }] },
+  thrust: { dur: 0.5, trail: true, name: 'PIERCING LUNGE', swing: 'swingHeavy', keys: [[0, 'idle'], [0.1, 'thrw'], [0.18, 'thrs'], [0.38, 'thrs'], [0.5, 'idle']],
+    hits: [{ t: 0.2, box: [0, 150, 60, 200], dmg: 20, kb: 60, stun: 0.45, arc: { r: 70, y: 128, a0: -0.25, span: 0.5, w: 18 } },
+      { t: 0.3, box: [0, 160, 60, 200], dmg: 34, kb: 520, stun: 0.55, heavy: true, fin: true, arc: { r: 96, y: 128, a0: -0.35, span: 0.7, w: 26 } }] },
+  launch: { dur: 0.5, trail: true, name: 'RISING SLASH', swing: 'launch', keys: [[0, 'crouch'], [0.08, 'a2w'], [0.16, 'rise'], [0.5, 'idle']],
+    hits: [{ t: 0.14, box: [-10, 130, 0, 250], dmg: 30, kb: 40, pop: 980, stun: 0.6, heavy: true, launcher: true, arc: { r: 100, y: 150, a0: 1.2, span: -3.6, w: 30 } }] },
+  // air chain: air > air2 > slam
+  air: { dur: 0.3, trail: true, keys: [[0, 'air'], [0.06, 'airw'], [0.12, 'airs'], [0.3, 'fall']],
+    hits: [{ t: 0.11, box: [-10, 124, -50, 165], dmg: 28, kb: 140, airPop: 360, stun: 0.42, arc: { r: 86, y: 110, a0: -1.8, span: 2.6 } }] },
+  air2: { dur: 0.3, trail: true, keys: [[0, 'airs'], [0.06, 'a2w'], [0.12, 'a2s'], [0.3, 'fall']],
+    hits: [{ t: 0.11, box: [-10, 124, -50, 175], dmg: 28, kb: 100, airPop: 380, stun: 0.42, arc: { r: 86, y: 112, a0: 0.9, span: -2.9 } }] },
+  slam: { dur: 0.62, trail: true, name: 'METEOR DROP', swing: 'swingHeavy', keys: [[0, 'airs'], [0.1, 'slamw'], [0.18, 'slams'], [0.62, 'crouch']],
+    hits: [{ t: 0.17, box: [-30, 140, -170, 170], dmg: 40, kb: 120, stun: 0.6, heavy: true, fin: true, spike: true, arc: { r: 104, y: 120, a0: -2.0, span: 2.6, w: 32 } }] },
+  dashAtk: { dur: 0.4, trail: true, name: 'GALE SLASH', keys: [[0, 'dash'], [0.08, 'a1w'], [0.14, 'dashs'], [0.4, 'idle']],
+    hits: [{ t: 0.13, box: [-20, 135, 20, 215], dmg: 34, kb: 260, stun: 0.55, arc: { r: 100, y: 128, a0: -2.5, span: 3.1, w: 26 } }] },
   dash: { dur: 0.24, keys: [[0, 'dash'], [0.24, 'dash']] },
   rush: { dur: 0.52, trail: true, keys: [[0, 'castWind'], [0.1, 'dash'], [0.36, 'a1s'], [0.52, 'idle']],
     hits: [{ t: 0.18, box: [-60, 90, 0, 200], dmg: 24, kb: 40, stun: 0.45, sfx: 'hit' },
@@ -233,7 +305,8 @@ const ACTIONS = {
 };
 
 // ============================================================== skeleton & drawing
-const DIM = { th: 42, sh: 44, tor: 56, neck: 7, hr: 23, ua: 29, fa: 27 };
+// Block-avatar proportions: long limbs, slim torso, smaller rounded-square head.
+const DIM = { th: 51, sh: 53, tor: 64, neck: 6, hr: 21, ua: 36, fa: 33 };
 const legDrop = (l) => DIM.th * Math.cos(l[0]) + DIM.sh * Math.cos(l[1]);
 function skel(x, gy, y, pose, facing, S) {
   const dv = (a, len) => [Math.sin(a) * facing * len * S, Math.cos(a) * len * S];
@@ -246,8 +319,8 @@ function skel(x, gy, y, pose, facing, S) {
   const neck = add(chest, U, DIM.neck * S);
   const ht = lean + (pose.head || 0);
   const head = add(neck, [Math.sin(ht) * facing, -Math.cos(ht)], DIM.hr * S * 0.95);
-  const sh = add(chest, U, -5 * S);
-  const shF = add(sh, F, 3 * S), shB = add(sh, F, -4 * S);
+  const sh = add(chest, U, -1 * S);
+  const shF = add(sh, F, 4 * S), shB = add(sh, F, -5 * S);
   const eF = add(shF, dv(pose.aF[0], DIM.ua)), hF = add(eF, dv(pose.aF[1], DIM.fa));
   const eB = add(shB, dv(pose.aB[0], DIM.ua)), hB = add(eB, dv(pose.aB[1], DIM.fa));
   const hipF = add(hip, F, 5 * S), hipB = add(hip, F, -5 * S);
@@ -265,31 +338,71 @@ function stroke2(c, pts, w, col, S) {
 function dot(c, p, r, col, S) { c.beginPath(); c.arc(p[0], p[1], r, 0, TAU); c.fillStyle = col; c.fill(); c.lineWidth = 2.2 * S; c.strokeStyle = INK; c.stroke(); }
 function poly(c, pts) { c.beginPath(); c.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]); c.closePath(); }
 
+// Polygon with rounded corners (rounded "block" parts).
+function rpoly(c, pts, rad) {
+  const n = pts.length, s = mid(pts[n - 1], pts[0], 0.5);
+  c.beginPath(); c.moveTo(s[0], s[1]);
+  for (let i = 0; i < n; i++) { const p = pts[i], q = pts[(i + 1) % n]; c.arcTo(p[0], p[1], q[0], q[1], rad); }
+  c.closePath();
+}
+// A tapered, round-cornered limb block from joint a to joint b, with a soft top-light and ink outline.
+function block(c, a, b, w0, w1, col, S, o = {}) {
+  let dx = b[0] - a[0], dy = b[1] - a[1]; const len = Math.hypot(dx, dy) || 1; dx /= len; dy /= len;
+  let nx = -dy, ny = dx; if (nx * -0.55 + ny * -0.83 < 0) { nx = -nx; ny = -ny; } // n points toward the light
+  const e0 = o.e0 ?? w0 * 0.32, e1 = o.e1 ?? w1 * 0.32, h0 = w0 / 2, h1 = w1 / 2;
+  const A = [a[0] - dx * e0, a[1] - dy * e0], B = [b[0] + dx * e1, b[1] + dy * e1];
+  const pts = [[A[0] + nx * h0, A[1] + ny * h0], [B[0] + nx * h1, B[1] + ny * h1], [B[0] - nx * h1, B[1] - ny * h1], [A[0] - nx * h0, A[1] - ny * h0]];
+  const rad = Math.min(h0, h1) * (o.round ?? 0.8);
+  rpoly(c, pts, rad); c.fillStyle = col; c.fill();
+  // shadow side + highlight stripe sell the block volume
+  c.lineCap = 'round';
+  c.strokeStyle = 'rgba(0,0,0,0.16)'; c.lineWidth = Math.min(h0, h1) * 0.7;
+  c.beginPath(); c.moveTo(A[0] - nx * h0 * 0.55 + dx * rad * 0.6, A[1] - ny * h0 * 0.55 + dy * rad * 0.6); c.lineTo(B[0] - nx * h1 * 0.55 - dx * rad * 0.6, B[1] - ny * h1 * 0.55 - dy * rad * 0.6); c.stroke();
+  c.strokeStyle = 'rgba(255,255,255,0.22)'; c.lineWidth = Math.min(h0, h1) * 0.35;
+  c.beginPath(); c.moveTo(A[0] + nx * h0 * 0.5 + dx * rad, A[1] + ny * h0 * 0.5 + dy * rad); c.lineTo(B[0] + nx * h1 * 0.5 - dx * rad, B[1] + ny * h1 * 0.5 - dy * rad); c.stroke();
+  rpoly(c, pts, rad); c.lineWidth = (o.lw ?? 2.6) * S; c.lineJoin = 'round'; c.strokeStyle = INK; c.stroke();
+}
+// Rounded square centred on p (hands).
+function nub(c, p, s, col, S, rot = 0) {
+  c.save(); c.translate(p[0], p[1]); c.rotate(rot);
+  rrect(c, -s / 2, -s / 2, s, s, s * 0.32); c.fillStyle = col; c.fill();
+  c.fillStyle = 'rgba(255,255,255,0.22)'; c.fillRect(-s * 0.3, -s * 0.36, s * 0.5, s * 0.16);
+  rrect(c, -s / 2, -s / 2, s, s, s * 0.32); c.lineWidth = 2.4 * S; c.strokeStyle = INK; c.stroke();
+  c.restore();
+}
+
 function drawLeg(c, hp, k, f, L, back, sk) {
-  const S = sk.S, ank = mid(k, f, 0.62);
-  stroke2(c, [hp, k, ank], 13 * S, back ? shade(L.pants, -0.25) : L.pants, S);
+  const S = sk.S, pants = back ? shade(L.pants, -0.25) : L.pants, ank = mid(k, f, 0.66);
+  block(c, hp, k, 17 * S, 14 * S, pants, S);
+  block(c, k, f, 14 * S, 12 * S, pants, S, { e1: 0 });
   if (L.wraps) {
-    stroke2(c, [ank, f], 9 * S, back ? shade(L.wraps, -0.22) : L.wraps, S);
-    c.strokeStyle = INK; c.lineWidth = 1.3 * S;
+    const wc = back ? shade(L.wraps, -0.22) : L.wraps;
+    block(c, ank, f, 13 * S, 12.5 * S, wc, S, { e0: 0, e1: 0, round: 0.5 });
+    c.strokeStyle = rgba('#000000', 0.35); c.lineWidth = 1.3 * S;
     for (let i = 1; i < 3; i++) { const p = mid(ank, f, i / 3); c.beginPath(); c.moveTo(p[0] - 5 * S, p[1] - 1 * S); c.lineTo(p[0] + 5 * S, p[1] + 1 * S); c.stroke(); }
-  } else stroke2(c, [ank, f], 8 * S, back ? shade(L.skin, -0.2) : L.skin, S);
-  c.beginPath(); c.ellipse(f[0] + 5 * S * sk.facing, f[1] + 1.5 * S, 10 * S, 5 * S, 0, 0, TAU);
-  c.fillStyle = back ? '#1f1a1c' : '#3a2e2a'; c.fill(); c.lineWidth = 2 * S; c.strokeStyle = INK; c.stroke();
+  } else block(c, ank, f, 11 * S, 11 * S, back ? shade(L.skin, -0.2) : L.skin, S, { e0: 0, e1: 0, round: 0.5 });
+  // block shoe, angled a little with the shin so kicks and tucks read
+  const fx = sk.facing, sa = Math.atan2(f[1] - k[1], f[0] - k[0]) - Math.PI / 2;
+  const tilt = clamp(sa, -0.6, 0.6) * 0.5, ca = Math.cos(tilt), sn = Math.sin(tilt);
+  const toe = [f[0] + 15 * S * fx * ca, f[1] + 3 * S + 15 * S * sn * fx], heel = [f[0] - 4 * S * fx, f[1] + 3 * S];
+  block(c, heel, toe, 11 * S, 10 * S, back ? '#1f1a1c' : '#3a2e2a', S, { e0: 1 * S, e1: 1 * S, round: 0.7, lw: 2.2 });
 }
 function drawArm(c, sh, e, h, L, back, S) {
   const skin = back ? shade(L.skin, -0.18) : L.skin;
   if (L.coat) {
-    stroke2(c, [e, h], 7.5 * S, skin, S);
-    dot(c, h, 5.5 * S, skin, S);
-    stroke2(c, [sh, e, mid(e, h, 0.3)], 15 * S, back ? shade(L.coat, -0.3) : L.coat, S);
+    const sleeve = back ? shade(L.coat, -0.3) : L.coat;
+    block(c, e, h, 11 * S, 10 * S, skin, S, { e1: 0 });
+    block(c, sh, e, 15 * S, 13.5 * S, sleeve, S);
+    block(c, e, mid(e, h, 0.32), 14 * S, 13 * S, sleeve, S, { e0: 2 * S, e1: 1 * S, round: 0.5 }); // cuff
   } else {
-    stroke2(c, [sh, e, h], 9.5 * S, skin, S);
-    dot(c, h, 6 * S, skin, S);
+    block(c, sh, e, 13.5 * S, 12 * S, skin, S);
+    block(c, e, h, 12 * S, 11 * S, skin, S, { e1: 0 });
     if (L.marks === 'runes' || L.marks === 'cracks') {
       c.fillStyle = L.marks === 'runes' ? '#c2364b' : '#ffb13a';
-      for (let i = 1; i < 4; i++) { const p = mid(sh, e, i / 4); c.beginPath(); c.arc(p[0], p[1], 1.8 * S, 0, TAU); c.fill(); }
+      for (let i = 1; i < 4; i++) { const p = mid(sh, e, i / 4); c.beginPath(); c.arc(p[0], p[1], 2 * S, 0, TAU); c.fill(); }
     }
   }
+  nub(c, h, 12.5 * S, skin, S, Math.atan2(h[1] - e[1], h[0] - e[0]));
 }
 function drawPattern(c, type, col, ox, oy, S) {
   c.strokeStyle = col; c.fillStyle = col; c.lineWidth = 1.8 * S;
@@ -316,21 +429,37 @@ function drawTorso(c, sk, L, E) {
   const S = sk.S, { hip, chest, U, F } = sk;
   const Pt = (b, u, v) => [b[0] + U[0] * u * S + F[0] * v * S, b[1] + U[1] * u * S + F[1] * v * S];
   c.lineJoin = 'round';
+  // pelvis block (pants)
+  const pel = [Pt(hip, 8, -15), Pt(hip, 8, 15), Pt(hip, -13, 14), Pt(hip, -13, -14)];
+  rpoly(c, pel, 6 * S); c.fillStyle = L.pants; c.fill(); c.lineWidth = 2.6 * S; c.strokeStyle = INK; c.stroke();
   if (L.coat) {
-    const len = L.coatLen;
-    const pts = [Pt(chest, 3, 14), Pt(chest, 3, -15), Pt(hip, -len, -21 - (len > 50 ? 6 : 0)), Pt(hip, -len, 19 + (len > 50 ? 4 : 0))];
-    poly(c, pts); c.fillStyle = L.coat; c.fill();
-    c.save(); poly(c, pts); c.clip();
+    const len = L.coatLen, fl = 3 + len * 0.12;
+    // coat tails hang from the waist over the legs, split up the middle
+    if (len > 28) {
+      const tails = [Pt(hip, 6, -16), Pt(hip, 6, 16), Pt(hip, -len, 17 + fl), Pt(hip, -len, -17 - fl)];
+      rpoly(c, tails, 6 * S); c.fillStyle = shade(L.coat, -0.06); c.fill();
+      c.save(); rpoly(c, tails, 6 * S); c.clip();
+      drawPattern(c, L.pattern, L.patternColor, hip[0], hip[1], S);
+      c.fillStyle = 'rgba(0,0,0,0.2)'; poly(c, [Pt(hip, 6, -16), Pt(hip, 6, -4), Pt(hip, -len, -6), Pt(hip, -len, -30)]); c.fill();
+      c.restore();
+      rpoly(c, tails, 6 * S); c.lineWidth = 2.8 * S; c.strokeStyle = INK; c.stroke();
+      const s0 = Pt(hip, -6, 1), s1 = Pt(hip, -len, 2); c.lineWidth = 2 * S; c.beginPath(); c.moveTo(s0[0], s0[1]); c.lineTo(s1[0], s1[1]); c.stroke();
+    }
+    // tapered torso block: broad shoulders, narrow waist
+    const pts = [Pt(chest, 7, 17), Pt(chest, 7, -16), Pt(hip, 2, -12), Pt(hip, 2, 13)];
+    rpoly(c, pts, 8 * S); c.fillStyle = L.coat; c.fill();
+    c.save(); rpoly(c, pts, 8 * S); c.clip();
     drawPattern(c, L.pattern, L.patternColor, hip[0], hip[1], S);
-    c.fillStyle = 'rgba(0,0,0,0.16)'; poly(c, [Pt(chest, 3, -15), Pt(chest, 3, -4), Pt(hip, -len, -6), Pt(hip, -len, -30)]); c.fill();
+    c.fillStyle = 'rgba(0,0,0,0.18)'; poly(c, [Pt(chest, 8, -18), Pt(chest, 8, -6), Pt(hip, 0, -3), Pt(hip, 0, -16)]); c.fill();
+    c.fillStyle = 'rgba(255,255,255,0.14)'; poly(c, [Pt(chest, 8, 4), Pt(chest, 8, 12), Pt(chest, -18, 10), Pt(chest, -18, 3)]); c.fill();
+    poly(c, [Pt(chest, 8, 16), Pt(chest, 8, 6), Pt(hip, 2, 9), Pt(hip, 2, 14)]); c.fillStyle = L.inner; c.fill();
     c.restore();
-    const il = Math.min(len, 24);
-    poly(c, [Pt(chest, 3, 13), Pt(chest, 3, 5), Pt(hip, -il, 7), Pt(hip, -il, 15)]); c.fillStyle = L.inner; c.fill();
-    poly(c, pts); c.lineWidth = 3 * S; c.strokeStyle = INK; c.stroke();
+    rpoly(c, pts, 8 * S); c.lineWidth = 3 * S; c.strokeStyle = INK; c.stroke();
   } else {
-    const pts = [Pt(chest, 3, 12), Pt(chest, 3, -12), Pt(hip, 6, -10), Pt(hip, 6, 11)];
-    poly(c, pts); c.fillStyle = L.skin; c.fill();
-    c.save(); poly(c, pts); c.clip();
+    const pts = [Pt(chest, 7, 15), Pt(chest, 7, -14), Pt(hip, 6, -11), Pt(hip, 6, 12)];
+    rpoly(c, pts, 8 * S); c.fillStyle = L.skin; c.fill();
+    c.save(); rpoly(c, pts, 8 * S); c.clip();
+    c.fillStyle = 'rgba(0,0,0,0.16)'; poly(c, [Pt(chest, 8, -16), Pt(chest, 8, -5), Pt(hip, 6, -3), Pt(hip, 6, -14)]); c.fill();
     c.lineWidth = 2.4 * S; c.lineCap = 'round';
     if (L.marks === 'runes') {
       c.strokeStyle = E.main;
@@ -342,23 +471,23 @@ function drawTorso(c, sk, L, E) {
       lines.forEach((ln) => { c.beginPath(); ln.forEach((q, i) => { const p = Pt(chest, q[0], q[1]); i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]); }); c.stroke(); });
     }
     c.restore();
-    poly(c, pts); c.lineWidth = 3 * S; c.strokeStyle = INK; c.stroke();
-    const w = [Pt(hip, 10, -15), Pt(hip, 10, 15), Pt(hip, -26, 19), Pt(hip, -26, -18)];
-    poly(c, w); c.fillStyle = L.pants; c.fill(); c.lineWidth = 3 * S; c.strokeStyle = INK; c.stroke();
+    rpoly(c, pts, 8 * S); c.lineWidth = 3 * S; c.strokeStyle = INK; c.stroke();
+    const w = [Pt(hip, 10, -15), Pt(hip, 10, 15), Pt(hip, -24, 18), Pt(hip, -24, -17)];
+    rpoly(c, w, 6 * S); c.fillStyle = L.pants; c.fill(); c.lineWidth = 3 * S; c.strokeStyle = INK; c.stroke();
   }
-  const s = [Pt(hip, 10, -17), Pt(hip, 10, 17), Pt(hip, 2, 17), Pt(hip, 2, -17)];
-  poly(c, s); c.fillStyle = L.sash; c.fill(); c.lineWidth = 2.5 * S; c.strokeStyle = INK; c.stroke();
+  const s = [Pt(hip, 9, -16), Pt(hip, 9, 16), Pt(hip, 2, 16), Pt(hip, 2, -16)];
+  rpoly(c, s, 3 * S); c.fillStyle = L.sash; c.fill(); c.lineWidth = 2.5 * S; c.strokeStyle = INK; c.stroke();
   const k0 = Pt(hip, 6, -16), k1 = Pt(hip, -6, -24), k2 = Pt(hip, -2, -27);
   c.beginPath(); c.moveTo(k0[0], k0[1]); c.lineTo(k1[0], k1[1]); c.lineTo(k2[0], k2[1]); c.closePath(); c.fillStyle = L.sash; c.fill(); c.lineWidth = 2 * S; c.stroke();
 }
 
 // --- head, hair, accessories (local space: +x = forward, y down, head radius r)
 function spikeHair(c, r, spikes, sw) {
-  c.beginPath(); c.moveTo(r * 0.95, -r * 0.02); c.lineTo(r * 1.2, -r * 0.5);
+  c.beginPath(); c.moveTo(r * 1.04, -r * 0.1); c.lineTo(r * 1.26, -r * 0.58);
   let prev = 30;
   for (const [deg, len] of spikes) {
     const ba = ((prev + deg) / 2) * Math.PI / 180;
-    c.lineTo(Math.cos(ba) * r * 1.02, -Math.sin(ba) * r * 1.02);
+    c.lineTo(Math.cos(ba) * r * 1.16, -Math.sin(ba) * r * 1.16);
     const a = deg * Math.PI / 180, L = r * len;
     c.lineTo(Math.cos(a) * L + sw * (len - 0.9) * 0.6, -Math.sin(a) * L);
     prev = deg;
@@ -368,7 +497,28 @@ function spikeHair(c, r, spikes, sw) {
 }
 const SPIKY = [[60, 1.45], [88, 1.62], [116, 1.66], [146, 1.6], [176, 1.5], [206, 1.35]];
 const WILD = [[45, 1.5], [70, 1.78], [94, 1.92], [120, 1.85], [146, 1.9], [172, 1.66], [198, 1.55], [226, 1.35]];
-function drawHead(c, L, hx, hy, r, facing, tilt, t, sw, part, E) {
+// Block-avatar face: oval eyes + smile; mood 'fight' adds brows, 'hurt' squints.
+function drawFace(c, r, k, mood) {
+  c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+  const eyes = [[r * 0.72, r * 0.16, 1], [r * 0.24, r * 0.12, 0.85]];
+  if (mood === 'hurt') {
+    c.strokeStyle = INK; c.lineWidth = 2.6 * k;
+    eyes.forEach(([x, w, s]) => { c.beginPath(); c.moveTo(x - w * 0.6, -r * 0.28); c.lineTo(x + w * 0.5, -r * 0.12); c.lineTo(x - w * 0.6, r * 0.02); c.stroke(); });
+    c.beginPath(); c.ellipse(r * 0.5, r * 0.42, r * 0.13, r * 0.17, 0, 0, TAU); c.fillStyle = INK; c.fill();
+  } else {
+    eyes.forEach(([x, w, s]) => {
+      c.fillStyle = INK; c.beginPath(); c.ellipse(x, -r * 0.1, r * 0.1 * s, r * 0.19 * s, 0, 0, TAU); c.fill();
+      c.fillStyle = '#ffffff'; c.beginPath(); c.arc(x + r * 0.03, -r * 0.18, r * 0.045 * s, 0, TAU); c.fill();
+    });
+    c.strokeStyle = INK; c.lineWidth = 2.4 * k;
+    if (mood === 'fight') {
+      c.beginPath(); c.moveTo(r * 0.55, -r * 0.42); c.lineTo(r * 0.9, -r * 0.32); c.moveTo(r * 0.08, -r * 0.4); c.lineTo(r * 0.36, -r * 0.33); c.stroke();
+      c.beginPath(); c.moveTo(r * 0.3, r * 0.4); c.quadraticCurveTo(r * 0.5, r * 0.5, r * 0.72, r * 0.36); c.stroke();
+    } else { c.beginPath(); c.arc(r * 0.48, r * 0.2, r * 0.26, 0.35, Math.PI - 0.5); c.stroke(); }
+  }
+  c.restore();
+}
+function drawHead(c, L, hx, hy, r, facing, tilt, t, sw, part, E, mood) {
   const k = r / 23;
   c.save(); c.translate(hx, hy); c.scale(facing, 1); c.rotate(tilt);
   c.lineJoin = 'round'; c.lineCap = 'round';
@@ -397,8 +547,10 @@ function drawHead(c, L, hx, hy, r, facing, tilt, t, sw, part, E) {
     }
     c.restore(); return;
   }
-  // head
-  c.beginPath(); c.arc(0, 0, r, 0, TAU); fillInk(L.skin);
+  // head: rounded-square block with a little top light
+  rrect(c, -r, -r * 1.04, r * 2, r * 2.08, r * 0.72); fillInk(L.skin);
+  c.fillStyle = 'rgba(0,0,0,0.1)'; rrect(c, -r * 0.92, r * 0.35, r * 1.84, r * 0.6, r * 0.3); c.fill();
+  if (L.acc !== 'grinmask' && L.acc !== 'horns') drawFace(c, r, k, mood);
   // demon faces
   if (L.acc === 'horns') {
     c.fillStyle = '#ffe14a'; c.beginPath(); c.ellipse(r * 0.6, -r * 0.15, r * 0.2, r * 0.09, -0.2, 0, TAU); c.fill();
@@ -409,7 +561,7 @@ function drawHead(c, L, hx, hy, r, facing, tilt, t, sw, part, E) {
   if (L.hair === 'spiky' || L.hair === 'wild') { spikeHair(c, r, L.hair === 'wild' ? WILD : SPIKY, sw); fillInk(L.hairColor); }
   else if (L.hair === 'bob' || L.hair === 'long') {
     c.beginPath(); c.moveTo(-r * 1.02, r * 0.25);
-    c.arc(0, -r * 0.08, r * 1.08, Math.PI * 0.93, Math.PI * 2.02);
+    c.arc(0, -r * 0.08, r * 1.17, Math.PI * 0.93, Math.PI * 2.02);
     c.lineTo(r * 0.98, r * 0.12); c.lineTo(r * 0.78, -r * 0.18); c.lineTo(r * 0.6, r * 0.05); c.lineTo(r * 0.38, -r * 0.3);
     c.lineTo(-r * 0.1, -r * 0.42); c.lineTo(-r * 0.55, -r * 0.15); c.closePath(); fillInk(L.hairColor);
     if (L.hair === 'long') { c.beginPath(); c.moveTo(r * 0.75, -r * 0.2); c.quadraticCurveTo(r * 1.15 + sw * 0.3, r * 0.8, r * 0.85 + sw * 0.5, r * 1.7); c.lineWidth = 7 * k; c.strokeStyle = INK; c.stroke(); c.lineWidth = 4 * k; c.strokeStyle = L.hairColor; c.stroke(); }
@@ -429,7 +581,7 @@ function drawHead(c, L, hx, hy, r, facing, tilt, t, sw, part, E) {
       c.restore();
       break;
     case 'bandage':
-      c.save(); c.translate(r * 0.62, r * 0.02); c.rotate(-0.15);
+      c.save(); c.translate(-r * 0.2, r * 0.5); c.rotate(-0.5); c.scale(0.8, 0.8);
       c.beginPath(); c.rect(-r * 0.42, -r * 0.1, r * 0.82, r * 0.22); fillInk(L.accColor, 2);
       c.strokeStyle = '#c9a77a'; c.lineWidth = 1.2 * k; c.beginPath(); c.moveTo(-r * 0.1, -r * 0.08); c.lineTo(-r * 0.1, r * 0.1); c.moveTo(r * 0.1, -r * 0.08); c.lineTo(r * 0.1, r * 0.1); c.stroke();
       c.restore();
@@ -544,15 +696,17 @@ function drawBody(c, f, sk, o = {}) {
   let rot = 0, lying = false;
   if ((f.state === 'down' || f.state === 'ko') && f.y <= 0.5) { rot = -Math.PI / 2 * f.facing; lying = true; }
   else if (f.state === 'launched' || f.state === 'ko') rot = -clamp(f.t * 3, 0, 1) * 0.9 * f.facing;
+  if (f.squash > 0) { const q = f.squash * 0.16, fy = gy - f.y; c.translate(f.x, fy); c.scale(1 + q, 1 - q); c.translate(-f.x, -fy); }
   if (rot) { c.translate(sk.hip[0], lying ? gy - f.y - 13 * S : sk.hip[1]); c.rotate(rot); c.translate(-sk.hip[0], -sk.hip[1]); }
   if (f.hitFlash > 0 && !o.noFlash) c.filter = 'brightness(2.4) saturate(0.3)';
-  const glow = f.state === 'action' && f.action && (f.action.kind === 'ult' || f.action.kind === 'rush' || f.action.kind === 'rise');
-  drawHead(c, L, sk.head[0], sk.head[1], DIM.hr * S, sk.facing, sk.ht, f.anim, f.sway, 'back', f.E);
+  const glow = f.state === 'action' && f.action && ['ult', 'rush', 'rise', 'thrust', 'launch', 'slam', 'atk3'].includes(f.action.kind);
+  const mood = ['hurt', 'launched', 'down', 'ko'].includes(f.state) ? 'hurt' : f.state === 'action' ? 'fight' : '';
+  drawHead(c, L, sk.head[0], sk.head[1], DIM.hr * S, sk.facing, sk.ht, f.anim, f.sway, 'back', f.E, mood);
   drawArm(c, sk.shB, sk.eB, sk.hB, L, true, S);
   drawLeg(c, sk.hipB, sk.kB, sk.fB, L, true, sk);
   drawLeg(c, sk.hipF, sk.kF, sk.fF, L, false, sk);
   drawTorso(c, sk, L, f.E);
-  drawHead(c, L, sk.head[0], sk.head[1], DIM.hr * S, sk.facing, sk.ht, f.anim, f.sway, 'front', f.E);
+  drawHead(c, L, sk.head[0], sk.head[1], DIM.hr * S, sk.facing, sk.ht, f.anim, f.sway, 'front', f.E, mood);
   drawWeapon(c, sk, L, f.E, glow);
   drawArm(c, sk.shF, sk.eF, sk.hF, L, false, S);
   c.restore();
@@ -575,6 +729,7 @@ const FX = {
       const p = L[i]; p.t += dt;
       if (p.t >= p.life) { L[i] = L[L.length - 1]; L.pop(); continue; }
       if (p.follow) { p.x = p.follow.x + (p.ox || 0); }
+      if (p.type === 'ink' && !p.splat && p.y >= GROUND + 4 && p.vy > 0) { p.splat = true; p.vx = 0; p.vy = 0; p.g = 0; p.t = Math.max(p.t, p.life * 0.4); }
       p.x += p.vx * dt; p.y += p.vy * dt;
       if (p.g) p.vy += p.g * dt;
       if (p.drag) { const d = Math.pow(p.drag, dt); p.vx *= d; p.vy *= d; }
@@ -632,10 +787,39 @@ function drawFX(c, layer) {
         c.restore(); break;
       }
       case 'text': {
-        const s = 1 + (k < 0.15 ? (0.15 - k) * 4 : 0);
-        c.globalAlpha = clamp(a * 1.5, 0, 1); c.save(); c.translate(p.x, p.y - k * 40); c.scale(s, s);
-        c.font = `${p.size}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
-        c.lineWidth = 5; c.strokeStyle = INK; c.strokeText(p.text, 0, 0); c.fillStyle = p.color; c.fillText(p.text, 0, 0); c.restore(); break;
+        const s = 1 + (k < 0.15 ? (0.15 - k) * (p.pop || 4) : 0);
+        c.globalAlpha = clamp(a * 1.5, 0, 1); c.save(); c.translate(p.x, p.y - k * (p.rise ?? 40)); c.rotate(p.rot || 0); c.scale(s, s);
+        c.font = `${p.size}px ${p.font || FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+        c.lineWidth = p.lw || 5; c.strokeStyle = INK; c.strokeText(p.text, 0, 0); c.fillStyle = p.color; c.fillText(p.text, 0, 0); c.restore(); break;
+      }
+      case 'impact': { // anime impact burst: radial speed lines
+        c.globalCompositeOperation = 'lighter'; c.globalAlpha = a; c.save(); c.translate(p.x, p.y);
+        const grow = easeOut(Math.min(1, k * 2.2));
+        for (const [ang, len, w] of p.rays) {
+          const r0 = p.size * (0.25 + grow * 0.6), r1 = r0 + len * (0.4 + grow * 0.6), ca = Math.cos(ang), sa = Math.sin(ang), nx = -sa * w * a, ny = ca * w * a;
+          c.fillStyle = p.color; c.beginPath(); c.moveTo(ca * r0 + nx, sa * r0 + ny); c.lineTo(ca * r1, sa * r1); c.lineTo(ca * r0 - nx, sa * r0 - ny); c.closePath(); c.fill();
+        }
+        c.restore(); break;
+      }
+      case 'slash': { // thin lens-shaped flash across the target
+        c.globalCompositeOperation = 'lighter'; c.save(); c.translate(p.x, p.y); c.rotate(p.rot);
+        const L2 = p.size * (0.6 + easeOut(Math.min(1, k * 4)) * 0.4), w = p.w * Math.sin(Math.PI * Math.min(1, k * 1.4 + 0.15));
+        const lens = (ww) => { c.beginPath(); c.moveTo(-L2, 0); c.quadraticCurveTo(0, -ww, L2, 0); c.quadraticCurveTo(0, ww, -L2, 0); c.closePath(); };
+        c.globalAlpha = a * 0.8; lens(w * 2.2); c.fillStyle = p.color; c.fill();
+        c.globalAlpha = a; lens(w * 0.8); c.fillStyle = '#ffffff'; c.fill();
+        c.restore(); break;
+      }
+      case 'flare': {
+        c.globalCompositeOperation = 'lighter'; c.globalAlpha = 1;
+        const r = p.size * (0.6 + easeOut(k) * 0.6), g = c.createRadialGradient(p.x, p.y, 1, p.x, p.y, r);
+        g.addColorStop(0, rgba('#ffffff', 0.9 * a)); g.addColorStop(0.25, rgba(p.color, 0.6 * a)); g.addColorStop(1, rgba(p.color, 0));
+        c.fillStyle = g; c.beginPath(); c.arc(p.x, p.y, r, 0, TAU); c.fill(); break;
+      }
+      case 'ink': { // ink droplets that splat on the floor
+        c.globalAlpha = p.splat ? a : 1; c.fillStyle = p.color;
+        if (p.splat) { c.beginPath(); c.ellipse(p.x, GROUND + 4, p.size * 1.9, p.size * 0.45, 0, 0, TAU); c.fill(); }
+        else { const sp = Math.hypot(p.vx, p.vy) || 1, st = Math.min(3, sp / 250); c.save(); c.translate(p.x, p.y); c.rotate(Math.atan2(p.vy, p.vx)); c.beginPath(); c.ellipse(0, 0, p.size * (1 + st * 0.5), p.size, 0, 0, TAU); c.fill(); c.restore(); }
+        break;
       }
       case 'streak': {
         c.globalCompositeOperation = 'lighter'; const h = p.h * easeOut(Math.min(1, k * 1.6));
@@ -691,14 +875,15 @@ class Fighter {
     this.action = null; this.cd = [0, 0, 0, 0]; this.cdMax = def.skills.map((s) => SKILLS[s[0]].cd); this.dashCd = 0;
     this.stun = 0; this.inv = 0; this.hitFlash = 0; this.onField = false; this.fade = 1; this.sway = 0;
     this.trail = []; this.passThrough = false; this.airAtk = 0; this.ghostT = 0;
+    this.squash = 0; this.comboHits = 0; this.bounce = false;
   }
-  hurtbox() { const lying = this.state === 'down' || this.state === 'ko'; return { x0: this.x - 26, x1: this.x + 26, y0: this.y, y1: this.y + (lying ? 50 : 195) }; }
+  hurtbox() { const lying = this.state === 'down' || this.state === 'ko'; return { x0: this.x - 26, x1: this.x + 26, y0: this.y, y1: this.y + (lying ? 50 : 215) }; }
   start(kind, extra) { if (this.team === 0) Buf.clear(); this.action = Object.assign({ kind, t: 0, done: [], flags: {} }, extra || {}); this.state = 'action'; this.t = 0; this.trail.length = 0; }
   startSkill(i, B) {
     const type = this.def.skills[i][0];
     this.cd[i] = this.cdMax[i]; this.start(type, { hover: this.y > 0 && (type === 'burst' || type === 'wave' || type === 'rain') });
     Sound.play('skill');
-    FX.add({ type: 'text', x: this.x, y: GROUND - this.y - 235, text: this.def.skills[i][1], size: 24, color: this.E.light, life: 0.9 });
+    FX.add({ type: 'text', x: this.x, y: GROUND - this.y - 258, text: this.def.skills[i][1], size: 24, color: this.E.light, life: 0.9 });
     emit(this.el, this.x, GROUND - this.y - 100, 10, 260);
     if (type === 'burst') { this.vx = 0; }
   }
@@ -728,8 +913,10 @@ class Fighter {
     if (this.inv > 0) this.inv -= dt;
     if (this.hitFlash > 0) this.hitFlash -= dt;
     if (this.fade < 1) this.fade = Math.min(1, this.fade + dt * 3);
+    if (this.squash > 0) this.squash = Math.max(0, this.squash - dt * 7);
+    if (this.state === 'idle' || this.state === 'walk') this.comboHits = 0;
     this.passThrough = false;
-    const sp = 285 * (this.def.speed || 1);
+    const sp = 300 * (this.def.speed || 1);
     const faceOpp = () => { if (opp && opp.onField && opp.state !== 'ko') { const d = opp.x - this.x; if (Math.abs(d) > 4) this.facing = d > 0 ? 1 : -1; } };
     switch (this.state) {
       case 'enter': this.vx = 0; faceOpp(); if (this.t > 0.45) this.state = 'idle'; break;
@@ -764,9 +951,24 @@ class Fighter {
       if (this.y <= 0) {
         this.y = 0; this.vy = 0;
         if (this.state === 'air') { this.state = 'idle'; dust(this.x, 4); }
-        else if (this.state === 'launched') { this.state = 'down'; this.t = 0; this.vx *= 0.3; dust(this.x, 10); if (B) B.shake = Math.max(B.shake, 6); }
-        else if (this.state === 'ko') { dust(this.x, 12); if (B) B.shake = Math.max(B.shake, 8); }
-        else if (this.state === 'action' && this.action.kind === 'air') { this.action = null; this.state = 'idle'; }
+        else if (this.state === 'launched' && this.bounce) {
+          // ground bounce from a spike: pops back up for a follow-up
+          this.bounce = false; this.vy = 520; this.y = 0.5; this.vx *= 0.4; this.squash = 1;
+          dust(this.x, 14); Sound.play('bounce');
+          FX.add({ type: 'ring', x: this.x, y: GROUND + 4, life: 0.5, size: 20, r1: 170, w: 10, flat: 0.22, color: '#ffffff', layer: 'back' });
+          for (let i = 0; i < 10; i++) FX.add({ type: 'ink', x: this.x + rand(-30, 30), y: GROUND - 6, vx: rand(-420, 420), vy: rand(-620, -200), g: 1800, life: rand(0.8, 1.3), size: rand(2.5, 5.5), color: INK });
+          if (B) { B.shake = Math.max(B.shake, 14); B.hitstop = Math.max(B.hitstop, 0.06); }
+        }
+        else if (this.state === 'launched') { this.state = 'down'; this.t = 0; this.vx *= 0.3; dust(this.x, 10); Sound.play('land'); if (B) B.shake = Math.max(B.shake, 6); }
+        else if (this.state === 'ko') { dust(this.x, 12); Sound.play('land'); if (B) B.shake = Math.max(B.shake, 8); }
+        else if (this.state === 'action' && (this.action.kind === 'air' || this.action.kind === 'air2')) { this.action = null; this.state = 'idle'; dust(this.x, 3); }
+        else if (this.state === 'action' && this.action.kind === 'slam' && !this.action.landed) {
+          const a = this.action; a.landed = true; a.t = Math.max(a.t, 0.47); this.vx = 0;
+          dust(this.x, 12); Sound.play('land');
+          FX.add({ type: 'ring', x: this.x, y: GROUND + 4, life: 0.45, size: 20, r1: 150, w: 9, flat: 0.22, color: this.E.light, layer: 'back' });
+          emit(this.el, this.x, GROUND - 10, 14, 420);
+          if (B) B.shake = Math.max(B.shake, 9);
+        }
       }
     }
     this.x = clamp(this.x + this.vx * dt, LEFT, RIGHT);
@@ -787,13 +989,36 @@ class Fighter {
     const a = this.action, A = ACTIONS[a.kind], f = this.facing;
     a.t += dt;
     if (this.y <= 0) this.vx = approach(this.vx, 0, 2200 * dt);
-    if ((a.kind === 'atk1' || a.kind === 'atk2') && inp.atk && a.t > 0.08) a.queue = true;
-    if ((a.kind === 'atk1' || a.kind === 'atk2' || a.kind === 'atk3') && a.t > 0.15) {
+    const chain = ['atk1', 'atk2', 'air', 'air2'].includes(a.kind);
+    if (chain && inp.atk && a.t > 0.07) a.queue = true;
+    // cancel normals (including combo enders) into skills / ultimate
+    if (['atk1', 'atk2', 'atk3', 'thrust', 'launch', 'dashAtk'].includes(a.kind) && a.t > 0.15) {
       if (inp.ult && this.energy >= 100) { this.startUlt(B); return; }
       for (let i = 0; i < 4; i++) if (inp.skill[i] && this.cd[i] <= 0) { this.startSkill(i, B); return; }
     }
+    // jump-cancel a landed launcher to chase the opponent into the air
+    if (a.kind === 'launch' && a.landed && inp.jump && a.t > 0.12) {
+      if (this.team === 0) Buf.clear();
+      this.action = null; this.state = 'air'; this.vy = 1060; this.vx = f * 160; this.airAtk = 0;
+      Sound.play('jump'); dust(this.x, 6);
+      FX.add({ type: 'ring', x: this.x, y: GROUND - 6, life: 0.35, size: 10, r1: 80, w: 6, flat: 0.3, color: this.E.light, layer: 'back' });
+      this.ghost(0, dt);
+      return;
+    }
+    // dash into attack
+    if (a.kind === 'dash' && inp.atk && a.t > 0.05 && this.y <= 0) { this.start('dashAtk'); this.vx = f * 760; return; }
     switch (a.kind) {
-      case 'atk1': case 'atk2': case 'atk3': if (a.t < 0.12 && this.y <= 0) this.vx = f * (a.kind === 'atk3' ? 220 : 150); break;
+      case 'atk1': case 'atk2': case 'atk3': if (a.t < 0.12 && this.y <= 0) this.vx = f * (a.kind === 'atk3' ? 220 : 160); break;
+      case 'thrust': if (a.t > 0.12 && a.t < 0.32) { this.vx = f * 640; this.ghost(0.04, dt); } break;
+      case 'launch': if (a.t < 0.1) this.vx = f * 90; break;
+      case 'dashAtk': if (a.t < 0.18) { this.vx = f * 620; this.ghost(0.04, dt); } break;
+      case 'air': case 'air2': if (a.t < 0.14 && this.vy < 120) this.vy = 120; break; // brief hang so air strings connect
+      case 'slam':
+        if (!a.landed) {
+          if (a.t < 0.12) { this.vy = Math.max(this.vy, 60); this.vx = f * 60; }
+          else { this.vy = -1500; this.vx = f * 160; this.ghost(0.03, dt); }
+        }
+        break;
       case 'dash': this.vx = a.dir * 980; this.passThrough = true; this.ghost(0.04, dt); if (a.t >= A.dur - dt) this.vx = a.dir * 150; break;
       case 'rush':
         if (a.t > 0.1 && a.t < 0.36) {
@@ -818,9 +1043,14 @@ class Fighter {
     if (A.hits) for (let i = 0; i < A.hits.length; i++) if (!a.done[i] && a.t >= A.hits[i].t) { a.done[i] = true; B.attackBox(this, A.hits[i]); }
     if (!this.action || this.action !== a) return;
     if (a.t >= A.dur) {
+      // the direction held as the chain continues picks the ender: toward = lunge, away = launcher
+      const rel = Math.abs(inp.mx) > 0.3 ? Math.sign(inp.mx) * this.facing : 0;
       if (a.queue && a.kind === 'atk1') this.start('atk2');
-      else if (a.queue && a.kind === 'atk2') this.start('atk3');
+      else if (a.queue && a.kind === 'atk2') this.start(rel > 0 ? 'thrust' : rel < 0 ? 'launch' : 'atk3');
+      else if (a.queue && a.kind === 'air' && this.y > 0) this.start('air2');
+      else if (a.queue && a.kind === 'air2' && this.y > 0) this.start('slam');
       else { this.action = null; this.state = this.y > 0 ? 'air' : 'idle'; }
+      if (this.action && this.action !== a && ACTIONS[this.action.kind].swing) Sound.play(ACTIONS[this.action.kind].swing);
     }
   }
   updateUlt(dt, opp, B) {
@@ -845,13 +1075,20 @@ class Fighter {
 
 // ============================================================== AI
 class AI {
-  constructor(diff) { this.diff = diff; this.t = 0.6; this.mx = 0; this.hold = 0; this.react = [0.45, 0.27, 0.15][diff]; this.aggr = [0.45, 0.65, 0.85][diff]; }
+  constructor(diff) { this.diff = diff; this.t = 0.6; this.mx = 0; this.hold = 0; this.cdir = 0; this.react = [0.45, 0.27, 0.15][diff]; this.aggr = [0.45, 0.65, 0.85][diff]; }
   think(dt, f, o, team, B) {
     const inp = blankInput();
     if (!f || !f.onField || !o || !o.onField) return inp;
     this.t -= dt;
-    if (this.hold > 0) { this.hold -= dt; inp.atk = true; }
+    if (this.hold > 0) { this.hold -= dt; inp.atk = true; } else this.cdir = 0;
     inp.mx = this.mx;
+    // mid-combo steering: hold a direction to pick the chain ender, chase launchers
+    if (f.state === 'action' && f.action) {
+      const a = f.action;
+      if (this.cdir) inp.mx = this.cdir * f.facing;
+      if (a.kind === 'launch' && a.landed && a.aiJc === undefined) a.aiJc = Math.random() < [0.25, 0.6, 0.9][this.diff];
+      if (a.aiJc) { inp.jump = true; this.hold = 0.9; this.cdir = 0; }
+    }
     if (this.t > 0) return inp;
     this.t = this.react * rand(0.6, 1.4);
     if (f.state === 'ko' || o.state === 'ko') { this.mx = 0; inp.mx = 0; return inp; }
@@ -866,7 +1103,10 @@ class AI {
     if (dist < 150) {
       this.mx = 0;
       const q = Math.random();
-      if (q < this.aggr * 0.72) { this.hold = rand(0.25, 0.75); inp.atk = true; }
+      if (q < this.aggr * 0.72) {
+        this.hold = rand(0.35, 0.9); inp.atk = true;
+        const c = Math.random(); this.cdir = c < 0.25 + this.diff * 0.1 ? -1 : c < 0.5 + this.diff * 0.1 ? 1 : 0;
+      }
       else if (q < this.aggr) { let i = idx('rise'); if (i < 0) i = idx('burst'); if (i < 0) i = idx('rush'); if (i >= 0) inp.skill[i] = true; else { this.hold = 0.3; inp.atk = true; } }
       else if (q < 0.9) this.mx = -dir * 0.8;
       else inp.jump = true;
@@ -1118,7 +1358,8 @@ const Battle = {
     this.proj = []; this.strikes = [];
     this.phase = 'intro'; this.pt = 0; this.time = 0; this.hitstop = 0; this.shake = 0; this.slow = 0; this.flash = 0;
     this.cine = null; this.ultBanner = null; this.koBanner = null; this.cam = { z: 1, x: W / 2, y: H / 2 };
-    this.combo = { n: 0, t: 0 }; this.maxCombo = 0; this.paused = false; this.result = null;
+    this.combo = { n: 0, t: 0, moves: [], rank: 0 }; this.maxCombo = 0; this.paused = false; this.result = null;
+    this.comboName = null; this.comboRank = null; this.punch = 0; this.punchX = W / 2; this.punchY = H / 2; this.hurtVig = 0;
     const p = this.teams[0].f[0], e = this.teams[1].f[0];
     p.x = 330; e.x = 950; p.facing = 1; e.facing = -1;
     [p, e].forEach((f) => { f.onField = true; f.state = 'enter'; f.t = 0; f.fade = 0; spawnFX(f.x); });
@@ -1146,8 +1387,9 @@ const Battle = {
     const o = this.opp(nx); if (o) nx.facing = o.x > nx.x ? 1 : -1;
     T.swapCd = forced ? 1.5 : 6;
     spawnFX(nx.x); Sound.play('swap');
-    if (t === 0) this.combo.n = 0;
+    if (t === 0) this.resetCombo();
   },
+  resetCombo() { this.combo.n = 0; this.combo.t = 0; this.combo.moves = []; this.combo.rank = 0; },
   attackBox(f, h) {
     const o = this.opp(f);
     if (h.arc) {
@@ -1159,32 +1401,91 @@ const Battle = {
     if (!o || !o.onField) return;
     const x0 = f.facing > 0 ? f.x + h.box[0] : f.x - h.box[1], x1 = f.facing > 0 ? f.x + h.box[1] : f.x - h.box[0];
     const y0 = f.y + h.box[2], y1 = f.y + h.box[3], hb = o.hurtbox();
-    if (x0 < hb.x1 && x1 > hb.x0 && y0 < hb.y1 && y1 > hb.y0) this.applyHit(f, o, h);
+    if (x0 < hb.x1 && x1 > hb.x0 && y0 < hb.y1 && y1 > hb.y0 && this.applyHit(f, o, h) && f.action) f.action.landed = true;
+  },
+  hitFX(att, def, h, dmg, dir, hx, sy) {
+    const heavy = !!h.heavy, fin = !!h.fin, E = att.E;
+    const blade = ['katana', 'odachi', 'sickle', 'claws', 'fan'].includes(att.L.weapon) && !h.aoe && !h.proj;
+    FX.add({ type: 'flare', x: hx, y: sy, size: heavy ? 150 : 90, color: E.main, life: heavy ? 0.28 : 0.18 });
+    FX.add({ type: 'star', x: hx, y: sy, size: heavy ? 60 : 40, color: E.light, rot: rand(0, TAU), life: 0.16 });
+    const rays = []; for (let i = 0, n = heavy ? 16 : 9; i < n; i++) rays.push([rand(0, TAU), rand(40, heavy ? 130 : 80), rand(3, heavy ? 8 : 5)]);
+    FX.add({ type: 'impact', x: hx, y: sy, size: heavy ? 46 : 30, rays, color: pick(['#ffffff', E.light]), life: heavy ? 0.24 : 0.16 });
+    if (blade) {
+      const base = dir > 0 ? 0 : Math.PI;
+      FX.add({ type: 'slash', x: hx, y: sy, rot: base + rand(-0.75, 0.75), size: heavy ? 170 : 115, w: heavy ? 12 : 8, color: E.main, life: heavy ? 0.26 : 0.18 });
+      if (fin) FX.add({ type: 'slash', x: hx, y: sy, rot: base + rand(0.9, 1.5) * pick([1, -1]), size: 190, w: 13, color: E.light, life: 0.3 });
+    }
+    for (let i = 0; i < (heavy ? 18 : 9); i++) { const a = rand(-1, 1) + (dir > 0 ? 0 : Math.PI), s = rand(320, 900); FX.add({ type: 'spark', x: hx, y: sy, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(0.12, 0.3), size: rand(1.5, 3.8), color: pick(['#ffffff', E.light, E.main]), drag: 0.02 }); }
+    for (let i = 0; i < (heavy ? 9 : 4); i++) FX.add({ type: 'ink', x: hx, y: sy, vx: dir * rand(120, 520) + rand(-80, 80), vy: rand(-520, -60), g: 1700, life: rand(0.7, 1.2), size: rand(2.2, heavy ? 6 : 4.5), color: Math.random() < 0.7 ? INK : shade(E.dark, -0.3) });
+    emit(att.el, hx, sy, heavy ? 12 : 6, 320);
+    if (heavy) {
+      FX.add({ type: 'ring', x: hx, y: sy, life: 0.32, size: 16, r1: fin ? 150 : 110, w: fin ? 10 : 7, color: E.light });
+      if (def.y <= 0) dust(def.x, 6);
+    }
+    if (heavy || fin) {
+      const word = h.spike ? pick(['CRASH!', 'SLAM!']) : blade ? pick(['SLASH!', 'SHING!', 'KRAK!']) : pick(['WHAM!', 'BAM!', 'POW!']);
+      FX.add({ type: 'text', x: hx + dir * rand(30, 60), y: sy - rand(40, 70), text: word, size: fin ? 54 : 42, font: BRUSH, lw: 7, pop: 8, rise: 20, rot: rand(-0.25, 0.15), color: E.light, life: 0.6 });
+    }
+    FX.add({ type: 'text', x: def.x + rand(-16, 16), y: sy - 60, text: String(dmg), size: heavy ? 42 : 30, color: att.team === 0 ? '#ffe36b' : '#ff8a7a', life: 0.75 });
+    // camera + time
+    this.hitstop = Math.max(this.hitstop, fin ? 0.13 : heavy ? 0.09 : 0.05);
+    this.shake = Math.max(this.shake, fin ? 14 : heavy ? 10 : 4);
+    this.punch = Math.max(this.punch, fin ? 0.08 : heavy ? 0.05 : 0.018); this.punchX = hx; this.punchY = sy;
+    if (fin) { this.flash = Math.max(this.flash, 0.1); this.flashColor = '#ffffff'; }
+    if (def.team === 0 && heavy) this.hurtVig = 0.5;
+    def.squash = heavy ? 1 : 0.6;
+    // sound: body + edge + element layers
+    Sound.play(fin ? 'finisher' : heavy ? 'heavy' : 'hit');
+    if (blade) Sound.play('slice');
+    Sound.play('el', { el: att.el });
+  },
+  comboEvent(att, h) {
+    const C = this.combo, a = h.proj ? null : att.action, kind = a && a.kind;
+    C.n++; C.t = 1.7; this.maxCombo = Math.max(this.maxCombo, C.n);
+    if (kind && C.moves[C.moves.length - 1] !== kind) C.moves.push(kind);
+    if (C.n >= 3) Sound.play('tick', { n: C.n });
+    // named routes, shown once per move
+    if (a && !a.named) {
+      let name = null;
+      if (kind === 'slam') name = C.moves.includes('launch') ? 'SKY RAVE' : 'METEOR DROP';
+      else if (ACTIONS[kind] && ACTIONS[kind].name) name = ACTIONS[kind].name;
+      else if (SKILLS[kind] && C.n >= 4 && C.moves.length > 1) name = 'SKILL CANCEL';
+      else if (kind === 'ult' && C.n >= 3) name = 'FINAL INK';
+      if (name) {
+        a.named = true;
+        this.comboName = { text: name, t: 0, color: att.E.light };
+        if (C.n >= 3) att.energy = Math.min(100, att.energy + 6); // reward routes with meter
+      }
+    }
+    const RANKS = [[5, 'NICE!', '#7dff9a'], [10, 'GREAT!', '#4fd2ff'], [16, 'AWESOME!', '#ffd23a'], [24, 'INKREDIBLE!', '#ff7ad9'], [36, 'LEGENDARY!', '#ff5a3a']];
+    for (let i = RANKS.length - 1; i >= 0; i--) {
+      if (C.n >= RANKS[i][0] && C.rank <= i) { C.rank = i + 1; this.comboRank = { text: RANKS[i][1], color: RANKS[i][2], t: 0 }; Sound.play('rank'); break; }
+    }
   },
   applyHit(att, def, h) {
     if (!def.onField || def.inv > 0 || def.state === 'ko' || def.state === 'enter' || def.state === 'down') return false;
-    const dmg = Math.max(1, Math.round(h.dmg * (att.team === 1 ? this.dmgMul : 1) * rand(0.92, 1.08)));
-    def.hp = Math.max(0, def.hp - dmg); def.hitFlash = 0.1;
+    // light damage scaling on long combos keeps juggles from running away
+    const scale = Math.max(0.55, 1 - Math.max(0, def.comboHits - 5) * 0.04);
+    const dmg = Math.max(1, Math.round(h.dmg * scale * (att.team === 1 ? this.dmgMul : 1) * rand(0.92, 1.08)));
+    def.hp = Math.max(0, def.hp - dmg); def.hitFlash = 0.1; def.comboHits++;
     if (def.action && def.action.kind === 'ult') { /* super armor during ult */ } else { def.action = null; def.trail.length = 0; }
     const dir = h.dir || (h.aoe ? Math.sign(def.x - att.x) || att.facing : att.facing);
     att.energy = Math.min(100, att.energy + dmg * 0.22); def.energy = Math.min(100, def.energy + dmg * 0.12);
-    const hy = h.hy || 115, hx = def.x - dir * 10, sy = GROUND - def.y - hy;
-    FX.add({ type: 'star', x: hx, y: sy, size: h.heavy ? 56 : 38, color: att.E.light, rot: rand(0, TAU), life: 0.16 });
-    for (let i = 0; i < (h.heavy ? 14 : 7); i++) { const a = rand(-1, 1) + (dir > 0 ? 0 : Math.PI), s = rand(300, 800); FX.add({ type: 'spark', x: hx, y: sy, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(0.12, 0.28), size: rand(1.5, 3.5), color: pick(['#ffffff', att.E.light, att.E.main]), drag: 0.02 }); }
-    emit(att.el, hx, sy, h.heavy ? 10 : 5, 300);
-    FX.add({ type: 'text', x: def.x + rand(-16, 16), y: sy - 60, text: String(dmg), size: h.heavy ? 40 : 30, color: att.team === 0 ? '#ffe36b' : '#ff8a7a', life: 0.75 });
-    this.hitstop = Math.max(this.hitstop, h.heavy ? 0.09 : 0.045);
-    this.shake = Math.max(this.shake, h.heavy ? 11 : 4);
-    Sound.play(h.heavy ? 'heavy' : 'hit');
-    if (att.team === 0) { this.combo.n++; this.combo.t = 1.4; this.maxCombo = Math.max(this.maxCombo, this.combo.n); }
+    const hy = h.hy || 125, hx = def.x - dir * 10, sy = GROUND - def.y - hy;
+    this.hitFX(att, def, h, dmg, dir, hx, sy);
+    if (att.team === 0) this.comboEvent(att, h);
     if (def.action && def.action.kind === 'ult') return true;
     def.facing = -dir;
+    const pop = h.pop || (def.y > 0 ? (h.airPop || Math.max(def.vy, 300)) : 0);
     if (def.hp <= 0) {
       def.state = 'ko'; def.t = 0; def.vy = 520; def.vx = dir * 280; def.action = null;
       this.slow = 0.9; this.koBanner = { t: 0 }; Sound.play('ko'); this.shake = 16;
       FX.add({ type: 'ring', x: def.x, y: sy, life: 0.5, size: 20, r1: 180, w: 10, color: att.E.light });
-    } else if (def.y > 0 || h.pop) {
-      def.state = 'launched'; def.t = 0; def.vy = h.pop || Math.max(def.vy, 300); def.vx = dir * Math.max(h.kb * 0.6, 80);
+    } else if (h.spike) {
+      def.state = 'launched'; def.t = 0; def.vy = -1100; def.y = Math.max(def.y, 1); def.vx = dir * 60; def.bounce = true;
+    } else if (def.y > 0 || pop) {
+      def.state = 'launched'; def.t = 0; def.vy = pop; def.vx = dir * Math.max(h.kb * 0.6, 80); def.bounce = false;
+      if (h.launcher) { Sound.play('launch'); for (let i = 0; i < 2; i++) FX.add({ type: 'ring', x: def.x, y: sy + 40 - i * 50, vy: -400, life: 0.35, size: 16, r1: 60, flat: 0.3, w: 5, color: att.E.light }); }
     } else {
       def.state = 'hurt'; def.stun = h.stun || 0.3; def.vx = dir * h.kb; def.t = 0;
     }
@@ -1192,7 +1493,7 @@ const Battle = {
   },
   spawnProj(f) {
     const P = PROJ[f.el];
-    this.proj.push({ owner: f, team: f.team, el: f.el, E: f.E, x: f.x + f.facing * 55, y: f.y + 110, vx: f.facing * P.speed, r: P.r, dmg: P.dmg, life: 1.7, t: 0, rot: 0 });
+    this.proj.push({ owner: f, team: f.team, el: f.el, E: f.E, x: f.x + f.facing * 60, y: f.y + 122, vx: f.facing * P.speed, r: P.r, dmg: P.dmg, life: 1.7, t: 0, rot: 0 });
     Sound.play(f.el === 'thunder' ? 'zap' : 'proj');
   },
   spawnStrikes(f) { for (let k = 0; k < 3; k++) this.strikes.push({ owner: f, team: f.team, el: f.el, E: f.E, k, delay: k * 0.28, tele: 0.42, t: 0, phase: 0, x: 0 }); },
@@ -1225,9 +1526,16 @@ const Battle = {
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 60);
     if (this.ultBanner) { this.ultBanner.t += dt; if (this.ultBanner.t > 1.4) this.ultBanner = null; }
     if (this.koBanner) { this.koBanner.t += dt; if (this.koBanner.t > 1.2) this.koBanner = null; }
+    if (this.comboName) { this.comboName.t += dt; if (this.comboName.t > 1.6) this.comboName = null; }
+    if (this.comboRank) { this.comboRank.t += dt; if (this.comboRank.t > 1.1) this.comboRank = null; }
+    if (this.hurtVig > 0) this.hurtVig -= dt;
     const C = this.cine;
-    const cz = C ? 1.16 : 1, cx = C ? clamp(C.f.x, W / 2 / cz, W - W / 2 / cz) : W / 2, cy = C ? clamp(GROUND - 140, H / 2 / cz, H - H / 2 / cz) : H / 2;
-    const ck = Math.min(1, dt * 7); this.cam.z = lerp(this.cam.z, cz, ck); this.cam.x = lerp(this.cam.x, cx, ck); this.cam.y = lerp(this.cam.y, cy, ck);
+    // impact "punch-in": a quick zoom toward the hit that eases back out
+    const pz = this.punch, cz = C ? 1.16 : 1 + pz;
+    const cx = C ? clamp(C.f.x, W / 2 / cz, W - W / 2 / cz) : clamp(lerp(W / 2, this.punchX, Math.min(1, pz * 6)), W / 2 / cz, W - W / 2 / cz);
+    const cy = C ? clamp(GROUND - 140, H / 2 / cz, H - H / 2 / cz) : clamp(lerp(H / 2, this.punchY, Math.min(1, pz * 6)), H / 2 / cz, H - H / 2 / cz);
+    const ck = Math.min(1, dt * (pz > 0.01 ? 18 : 7)); this.cam.z = lerp(this.cam.z, cz, ck); this.cam.x = lerp(this.cam.x, cx, ck); this.cam.y = lerp(this.cam.y, cy, ck);
+    if (this.hitstop <= 0 && this.punch > 0) this.punch = Math.max(0, this.punch - dt * 0.35);
     if (this.hitstop > 0) { this.hitstop -= dt; FX.update(dt * 0.25); return; }
     if (this.slow > 0) { this.slow -= dt; dt *= 0.35; }
     this.pt += dt;
@@ -1259,7 +1567,12 @@ const Battle = {
       if (T.swapCd > 0) T.swapCd -= dt;
       T.f.forEach((f, i) => { if (i !== T.active && f.hp > 0) { f.hp = Math.min(f.maxHp, f.hp + 10 * dt); f.hpShow = Math.max(f.hpShow, f.hp); f.anim += dt; for (let k = 0; k < 4; k++) if (f.cd[k] > 0) f.cd[k] -= dt; } });
     }
-    if (this.combo.t > 0) { this.combo.t -= dt; if (this.combo.t <= 0) this.combo.n = 0; }
+    if (this.combo.t > 0) {
+      this.combo.t -= dt;
+      // a combo ends when its timer runs out or the opponent recovers
+      const E1 = this.active(1);
+      if (this.combo.t <= 0 || (this.combo.t < 1.4 && E1 && (E1.state === 'idle' || E1.state === 'walk' || E1.state === 'action'))) this.resetCombo();
+    }
     if (this.phase === 'play') {
       for (let t = 0; t < 2; t++) {
         const f = this.active(t), T = this.teams[t];
@@ -1296,7 +1609,7 @@ const Battle = {
       if (!dead && o.onField) {
         const hb = o.hurtbox();
         if (p.x + p.r * 0.7 > hb.x0 && p.x - p.r * 0.7 < hb.x1 && p.y + p.r * 0.6 > hb.y0 && p.y - p.r * 0.6 < hb.y1) {
-          if (this.applyHit(p.owner, o, { dmg: p.dmg, kb: 260, stun: 0.45, dir: Math.sign(p.vx), hy: p.y - o.y, pop: o.y > 0 ? 300 : 0 })) dead = true;
+          if (this.applyHit(p.owner, o, { dmg: p.dmg, kb: 260, stun: 0.45, dir: Math.sign(p.vx), hy: p.y - o.y, pop: o.y > 0 ? 300 : 0, proj: true })) dead = true;
         }
       }
       if (dead) { emit(p.el, p.x, sy, 8, 250); this.proj.splice(i, 1); }
@@ -1316,7 +1629,7 @@ const Battle = {
         FX.add({ type: 'ring', x: s.x, y: GROUND + 4, life: 0.4, size: 10, r1: 90, w: 8, flat: 0.22, color: s.E.light, layer: 'back' });
         emit(s.el, s.x, GROUND - 40, 16, 420);
         this.shake = Math.max(this.shake, 6);
-        if (o.onField && Math.abs(o.x - s.x) < 62 && o.y < 300) this.applyHit(s.owner, o, { dmg: 34, kb: 60, stun: 0.5, pop: s.k === 2 ? 520 : 0, dir: Math.sign(o.x - s.x) || 1, hy: 90, sfx: 'hit' });
+        if (o.onField && Math.abs(o.x - s.x) < 62 && o.y < 300) this.applyHit(s.owner, o, { dmg: 34, kb: 60, stun: 0.5, pop: s.k === 2 ? 520 : 0, dir: Math.sign(o.x - s.x) || 1, hy: 90, sfx: 'hit', proj: true });
         this.strikes.splice(i, 1);
       }
     }
@@ -1405,7 +1718,7 @@ const Battle = {
     // player marker
     const P = this.active(0);
     if (P.onField && P.state !== 'ko' && this.phase !== 'end') {
-      const mx = P.x, my = GROUND - P.y - 262 + Math.sin(this.time * 5) * 5;
+      const mx = P.x, my = GROUND - P.y - 285 + Math.sin(this.time * 5) * 5;
       c.beginPath(); c.moveTo(mx - 20, my - 14); c.lineTo(mx, my - 4); c.lineTo(mx + 20, my - 14); c.lineTo(mx, my + 16); c.closePath();
       const mg = c.createLinearGradient(0, my - 14, 0, my + 16); mg.addColorStop(0, '#ffe36b'); mg.addColorStop(1, '#ff8a00');
       c.fillStyle = mg; c.fill(); c.lineWidth = 3; c.strokeStyle = INK; c.stroke();
@@ -1413,6 +1726,10 @@ const Battle = {
     drawFX(c, 'front');
     c.restore();
     if (this.flash > 0) { c.fillStyle = rgba(this.flashColor || '#ffffff', clamp(this.flash, 0, 0.35) * 1.6); c.fillRect(0, 0, W, H); }
+    if (this.hurtVig > 0) {
+      const g = c.createRadialGradient(W / 2, H / 2, 260, W / 2, H / 2, 760); g.addColorStop(0, 'rgba(255,30,20,0)'); g.addColorStop(1, `rgba(255,30,20,${0.55 * this.hurtVig})`);
+      c.fillStyle = g; c.fillRect(0, 0, W, H);
+    }
     this.drawHUD(c);
     if (this.phase !== 'end') this.drawControls(c);
     this.drawBanners(c);
@@ -1502,12 +1819,43 @@ const Battle = {
     c.fillStyle = '#ffffff'; c.fillRect(cx - 8, cy - 10, 5, 20); c.fillRect(cx + 3, cy - 10, 5, 20);
     UI.add({ x: cx, y: cy, r: 34, fn: () => this.togglePause() });
     // combo
-    if (this.combo.n > 1) {
-      const pulse = 1 + Math.max(0, this.combo.t - 1.2) * 1.5;
-      c.save(); c.translate(70, 236); c.scale(pulse, pulse); c.rotate(-0.08);
-      text(c, String(this.combo.n), 0, 0, 64, '#ffe36b', { align: 'left', lw: 8 });
+    this.drawCombo(c);
+  },
+  drawCombo(c) {
+    const C = this.combo;
+    if (C.n > 1) {
+      const n = C.n, pulse = 1 + Math.max(0, C.t - 1.5) * 2.2, jit = Math.max(0, C.t - 1.55) * 30;
+      const col = n >= 24 ? '#ff7ad9' : n >= 16 ? '#ffd23a' : n >= 10 ? '#4fd2ff' : n >= 5 ? '#7dff9a' : '#ffe36b';
+      const x = 46, y = 214;
+      c.save(); c.translate(x + rand(-jit, jit), y + rand(-jit, jit)); c.rotate(-0.08); c.scale(pulse, pulse);
+      c.font = `70px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+      const s = String(n), wN = c.measureText(s).width;
+      c.lineWidth = 10; c.strokeStyle = INK; c.strokeText(s, 0, 0);
+      const g = c.createLinearGradient(0, -30, 0, 30); g.addColorStop(0, '#ffffff'); g.addColorStop(0.45, col); g.addColorStop(1, shade(col, -0.35));
+      c.fillStyle = g; c.fillText(s, 0, 0);
+      text(c, 'HITS', wN + 8, 12, 30, '#ffffff', { align: 'left' });
       c.restore();
-      text(c, 'HITS', 70 + (String(this.combo.n).length * 30) + 10, 252, 30, '#ffffff', { align: 'left' });
+      // combo timer bar
+      const bw = 150, k = clamp(C.t / 1.7, 0, 1);
+      c.fillStyle = 'rgba(10,8,16,0.7)'; c.fillRect(x, y + 34, bw, 7);
+      c.fillStyle = col; c.fillRect(x, y + 34, bw * k, 7);
+      c.lineWidth = 2; c.strokeStyle = INK; c.strokeRect(x, y + 34, bw, 7);
+    }
+    if (this.comboName) {
+      const t = this.comboName.t, k = easeOut(clamp(t / 0.18, 0, 1)), out = t > 1.3 ? (t - 1.3) / 0.3 : 0;
+      c.save(); c.globalAlpha = clamp(1 - out, 0, 1);
+      const x = lerp(-60, 226, k) + out * 40, y = 216;
+      brushBand(c, x - 14, y - 22, 300, 44, 'rgba(14,10,20,0.82)', 71);
+      text(c, this.comboName.text, x, y, 30, this.comboName.color, { align: 'left', lw: 5 });
+      c.restore();
+    }
+    if (this.comboRank) {
+      const t = this.comboRank.t, sc = lerp(2.4, 1, easeOut(clamp(t / 0.14, 0, 1))), al = t > 0.8 ? 1 - (t - 0.8) / 0.3 : 1;
+      c.save(); c.globalAlpha = clamp(al, 0, 1); c.translate(W / 2, 150); c.rotate(-0.06); c.scale(sc, sc);
+      c.font = `72px ${BRUSH}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+      c.lineWidth = 12; c.strokeStyle = INK; c.strokeText(this.comboRank.text, 0, 0);
+      c.fillStyle = this.comboRank.color; c.fillText(this.comboRank.text, 0, 0);
+      c.restore();
     }
   },
   drawControls(c) {
@@ -1604,6 +1952,27 @@ const Battle = {
     this.overlayButton(c, W / 2 - 160, 320, 320, 70, 'RESTART', () => { Sound.play('ui'); this.init(Save.data.order, Save.data.diff); }, false);
     this.overlayButton(c, W / 2 - 160, 410, 320, 70, 'LOBBY', () => { Sound.play('ui'); Game.toLobby(); }, false);
     text(c, isTouch ? '' : 'P / Esc to resume', W / 2, 520, 20, 'rgba(255,255,255,0.7)', { lw: 3 });
+    this.drawComboList(c, 60, 230);
+  },
+  drawComboList(c, x, y) {
+    const fw = isTouch ? 'push stick toward foe' : 'hold toward foe';
+    const bw = isTouch ? 'push stick away' : 'hold away';
+    const atk = isTouch ? 'Fist' : 'J', jmp = isTouch ? 'stick up' : 'W', dsh = isTouch ? 'Runner' : 'Shift';
+    brushBand(c, x - 20, y - 34, 420, 300, 'rgba(18,14,24,0.88)', 83);
+    text(c, 'COMBOS', x, y - 8, 34, '#ffe36b', { align: 'left', font: BRUSH, lw: 5 });
+    const rows = [
+      ['TRIPLE CUT', `${atk} ${atk} ${atk}`],
+      ['PIERCING LUNGE', `${atk} ${atk}, ${fw} + ${atk}`],
+      ['RISING SLASH', `${atk} ${atk}, ${bw} + ${atk}`],
+      ['SKY RAVE', `Rising Slash, ${jmp} to chase, ${atk} ${atk} ${atk}`],
+      ['METEOR DROP', `in the air: ${atk} ${atk} ${atk}`],
+      ['GALE SLASH', `${dsh} then ${atk}`],
+      ['SKILL CANCEL', 'any hit into a skill'],
+    ];
+    rows.forEach(([n, how], i) => {
+      text(c, n, x, y + 32 + i * 32, 20, '#ffffff', { align: 'left', lw: 3 });
+      text(c, how, x + 150, y + 33 + i * 32, 16, 'rgba(255,240,210,0.85)', { align: 'left', lw: 3 });
+    });
   },
   drawResult(c) {
     UI.reset();
@@ -1666,7 +2035,7 @@ const Lobby = {
       f.x = s.x; f.y = 0; f.facing = si === 2 ? 1 : si === 1 ? -1 : 1;
       renderFighter(c, f, { gy: s.y, S: s.s });
       text(c, String(si + 1), s.x, s.y + 4, 22 * s.s, '#ffffff', { lw: 4 });
-      UI.add({ x: s.x - 60 * s.s, y: s.y - 260 * s.s, w: 120 * s.s, h: 270 * s.s, fn: () => this.lead(si) });
+      UI.add({ x: s.x - 60 * s.s, y: s.y - 285 * s.s, w: 120 * s.s, h: 295 * s.s, fn: () => this.lead(si) });
     });
     drawFX(c, 'back'); drawFX(c, 'front');
     // lead nameplate
@@ -1757,6 +2126,10 @@ const Lobby = {
       ? 'Stick: move (push up to jump)  ·  Fist: attack (hold to combo)  ·  Runner: dash  ·  Star button: ultimate  ·  Tap a small portrait to tag in'
       : 'Move A/D  ·  Jump W  ·  Attack J (hold to combo)  ·  Skills K L U I  ·  Dash Shift  ·  Ultimate O  ·  Tag in Q/E  ·  Pause P';
     text(c, help, W / 2, 534, 18, 'rgba(255,255,255,0.85)', { lw: 3 });
+    const combos = isTouch
+      ? 'COMBOS  Fist x3  ·  Fist x2 + toward = Lunge  ·  Fist x2 + away = Launcher, then up to chase  ·  Fist x3 in air = Meteor Drop  ·  Runner + Fist'
+      : 'COMBOS  J J J  ·  J J + toward J = Lunge  ·  J J + away J = Launcher, W to chase  ·  air J J J = Meteor Drop  ·  Shift J = Gale Slash';
+    text(c, combos, W / 2, 504, 17, '#ffe36b', { lw: 3 });
     c.beginPath(); c.arc(1180, 60, 26, 0, TAU); c.fillStyle = '#d6451c'; c.fill(); c.lineWidth = 4; c.strokeStyle = INK; c.stroke();
     c.strokeStyle = '#fff'; c.lineWidth = 5; c.lineCap = 'round'; c.beginPath(); c.moveTo(1170, 50); c.lineTo(1190, 70); c.moveTo(1190, 50); c.lineTo(1170, 70); c.stroke();
     UI.add({ x: 0, y: 0, w: W, h: H, fn: () => {} });
