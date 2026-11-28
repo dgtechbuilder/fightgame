@@ -42,7 +42,7 @@ const view = { s: 1, x: 0, y: 0, dpr: 1, cw: 1, ch: 1 };
 function resize() {
   const r = canvas.getBoundingClientRect();
   view.cw = Math.max(1, r.width); view.ch = Math.max(1, r.height);
-  view.dpr = Math.min(window.devicePixelRatio || 1, 2);
+  view.dpr = Math.min(window.devicePixelRatio || 1, Quality.low ? 1 : 2);
   canvas.width = Math.round(view.cw * view.dpr);
   canvas.height = Math.round(view.ch * view.dpr);
   view.s = Math.min(view.cw / W, view.ch / H);
@@ -61,11 +61,32 @@ let isTouch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').mat
 
 // ============================================================== save
 const Save = {
-  data: { wins: 0, best: 0, diff: 1, sound: true, order: [0, 1, 2] },
+  data: { wins: 0, best: 0, diff: 1, sound: true, order: [0, 1, 2], quality: 'auto' },
   load() { try { const s = JSON.parse(localStorage.getItem('inkblade-save') || 'null'); if (s) Object.assign(this.data, s); } catch (e) { /* storage unavailable */ } },
   store() { try { localStorage.setItem('inkblade-save', JSON.stringify(this.data)); } catch (e) { /* storage unavailable */ } },
 };
 Save.load();
+
+// ============================================================== quality / performance
+// 'auto' starts on high and drops to low if the battle runs slowly; 'high' and 'low' are fixed.
+// Low: 1x pixel ratio, no water reflections, no afterimages, fewer particles, no hit-flash filter.
+const Quality = {
+  low: Save.data.quality === 'low', ema: 16.7, slowFor: 0, notice: 0, showFps: /[?&]fps\b/.test(location.search), fps: 60, fpsAcc: 0, fpsN: 0,
+  set(mode) { Save.data.quality = mode; Save.store(); this.low = mode === 'low'; this.slowFor = 0; resize(); },
+  cycle() { const m = ['auto', 'high', 'low']; this.set(m[(m.indexOf(Save.data.quality) + 1) % m.length]); },
+  label() { return Save.data.quality.toUpperCase() + (Save.data.quality === 'auto' ? (this.low ? ' (LOW)' : ' (HIGH)') : ''); },
+  // called every frame with the real frame interval in ms
+  sample(ms, inBattle) {
+    if (ms > 100) return; // tab switch or hitch; not a sign of a slow device
+    this.ema += (ms - this.ema) * 0.05;
+    this.fpsAcc += ms; this.fpsN++;
+    if (this.fpsAcc >= 500) { this.fps = Math.round(1000 * this.fpsN / this.fpsAcc); this.fpsAcc = 0; this.fpsN = 0; }
+    if (this.notice > 0) this.notice -= ms / 1000;
+    if (Save.data.quality !== 'auto' || this.low || !inBattle) { this.slowFor = 0; return; }
+    this.slowFor = this.ema > 26 ? this.slowFor + ms / 1000 : 0;  // under ~38 fps for 2.5 s straight
+    if (this.slowFor > 2.5) { this.low = true; this.notice = 3; resize(); }
+  },
+};
 
 // ============================================================== audio (synthesised)
 const Sound = {
@@ -706,7 +727,7 @@ function drawBody(c, f, sk, o = {}) {
   else if (f.state === 'launched' || f.state === 'ko') rot = -clamp(f.t * 3, 0, 1) * 0.9 * f.facing;
   if (f.squash > 0) { const q = f.squash * 0.16, fy = gy - f.y; c.translate(f.x, fy); c.scale(1 + q, 1 - q); c.translate(-f.x, -fy); }
   if (rot) { c.translate(sk.hip[0], lying ? gy - f.y - 13 * S : sk.hip[1]); c.rotate(rot); c.translate(-sk.hip[0], -sk.hip[1]); }
-  if (f.hitFlash > 0 && !o.noFlash) c.filter = 'brightness(2.4) saturate(0.3)';
+  if (f.hitFlash > 0 && !o.noFlash && !Quality.low) c.filter = 'brightness(2.4) saturate(0.3)';
   const glow = f.state === 'action' && f.action && ['ult', 'rush', 'rise', 'thrust', 'launch', 'slam', 'atk3'].includes(f.action.kind);
   const mood = ['hurt', 'launched', 'down', 'ko'].includes(f.state) ? 'hurt' : f.state === 'action' ? 'fight' : '';
   drawHead(c, L, sk.head[0], sk.head[1], DIM.hr * S, sk.facing, sk.ht, f.anim, f.sway, 'back', f.E, mood);
@@ -729,7 +750,13 @@ function renderFighter(c, f, o = {}) {
 // ============================================================== FX
 const FX = {
   list: [],
-  add(p) { p.t = 0; if (p.vx === undefined) { p.vx = 0; p.vy = 0; } this.list.push(p); return p; },
+  cap: 600, // particles beyond this are dropped (text, rings and big effects always get in)
+  minor: { dot: 1, spark: 1, ink: 1, smoke: 1, petal: 1, bubble: 1, shard: 1, streak: 1 },
+  add(p) {
+    p.t = 0; if (p.vx === undefined) { p.vx = 0; p.vy = 0; }
+    if (this.minor[p.type] && this.list.length >= (Quality.low ? this.cap / 2 : this.cap)) return p;
+    this.list.push(p); return p;
+  },
   clear() { this.list.length = 0; },
   update(dt) {
     const L = this.list;
@@ -747,6 +774,7 @@ const FX = {
 };
 function emit(el, x, y, n, spd, opt) {
   const E = ELEMENTS[el];
+  if (Quality.low) n = Math.ceil(n / 2);
   for (let i = 0; i < n; i++) {
     const a = rand(0, TAU), s = rand(spd * 0.3, spd);
     const p = { type: 'dot', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(0.3, 0.7), size: rand(2, 4.5), color: pick([E.main, E.light]), drag: 0.15 };
@@ -1000,6 +1028,7 @@ class Fighter {
     for (let i = this.trail.length - 1; i >= 0; i--) { this.trail[i].life -= dt; if (this.trail[i].life <= 0) this.trail.splice(i, 1); }
   }
   ghost(rate, dt) {
+    if (Quality.low) return;
     this.ghostT -= dt;
     if (this.ghostT > 0) return;
     this.ghostT = rate;
@@ -1199,6 +1228,7 @@ window.addEventListener('keydown', (e) => {
   Keys.down[e.code] = true;
   if ((e.code === 'KeyP' || e.code === 'Escape') && Game.scene === 'battle') Battle.togglePause();
   if (e.code === 'KeyT' && Game.scene === 'battle' && Battle.training) Battle.cycleDummy();
+  if (e.code === 'KeyF') Quality.showFps = !Quality.showFps;
   if (e.code === 'KeyT' && Game.scene === 'lobby' && !Lobby.panel) Lobby.start('training');
   if (e.code === 'Enter' && Game.scene === 'lobby' && !Lobby.panel) Lobby.start();
 });
@@ -1851,9 +1881,11 @@ const Battle = {
     this.drawAmbient(c);
     const fs = [this.active(0), this.active(1)].filter((f) => f.onField);
     // reflections
-    c.save(); c.beginPath(); c.rect(0, GROUND, W, H - GROUND + 40); c.clip(); c.translate(0, GROUND * 2); c.scale(1, -1);
-    fs.forEach((f) => renderFighter(c, f, { alpha: 0.2, noFlash: true }));
-    c.restore();
+    if (!Quality.low) {
+      c.save(); c.beginPath(); c.rect(0, GROUND, W, H - GROUND + 40); c.clip(); c.translate(0, GROUND * 2); c.scale(1, -1);
+      fs.forEach((f) => renderFighter(c, f, { alpha: 0.2, noFlash: true }));
+      c.restore();
+    }
     // shadows
     fs.forEach((f) => { const k = 1 - Math.min(f.y / 300, 0.6); c.fillStyle = `rgba(5,10,20,${0.4 * k})`; c.beginPath(); c.ellipse(f.x, GROUND + 2, 40 * k, 8 * k, 0, 0, TAU); c.fill(); });
     drawFX(c, 'back');
@@ -2129,7 +2161,10 @@ const Battle = {
     this.overlayButton(c, W / 2 - 160, 230, 320, 70, 'RESUME', () => this.togglePause(), true);
     this.overlayButton(c, W / 2 - 160, 320, 320, 70, 'RESTART', () => this.restart(), false);
     this.overlayButton(c, W / 2 - 160, 410, 320, 70, 'LOBBY', () => { Sound.play('ui'); Game.toLobby(); }, false);
-    text(c, isTouch ? '' : 'P / Esc to resume', W / 2, 520, 20, 'rgba(255,255,255,0.7)', { lw: 3 });
+    text(c, isTouch ? '' : 'P / Esc to resume  ·  F shows FPS', W / 2, 505, 20, 'rgba(255,255,255,0.7)', { lw: 3 });
+    rrect(c, W / 2 - 150, 524, 300, 40, 20); c.fillStyle = 'rgba(16,10,6,0.8)'; c.fill(); c.lineWidth = 2; c.strokeStyle = 'rgba(255,220,150,0.5)'; c.stroke();
+    text(c, `EFFECTS: ${Quality.label()}`, W / 2, 545, 22, '#ffffff', { lw: 3 });
+    UI.add({ x: W / 2 - 150, y: 524, w: 300, h: 40, fn: () => { Quality.cycle(); Sound.play('ui'); } });
     this.drawComboList(c, 60, 230);
   },
   drawComboList(c, x, y) {
@@ -2325,10 +2360,11 @@ const Game = {
   toBattle(mode) { this.scene = 'battle'; Battle.init(Save.data.order, Save.data.diff, mode || 'versus'); },
 };
 // tiny test hook for automated checks
-window.__inkblade = { Game, Battle, Lobby, Save };
+window.__inkblade = { Game, Battle, Lobby, Save, FX, Quality };
 
 let last = performance.now();
 function frame(now) {
+  Quality.sample(now - last, Game.scene === 'battle' && !Battle.paused);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (Game.scene === 'lobby') Lobby.update(dt);
   else if (Game.scene === 'battle') Battle.update(dt);
@@ -2340,6 +2376,13 @@ function frame(now) {
   else if (Game.scene === 'battle') Battle.draw(ctx);
   else { ctx.fillStyle = '#07080c'; ctx.fillRect(0, 0, W, H); text(ctx, 'LOADING…', W / 2, H / 2, 40, '#ffffff'); }
   ctx.restore();
+  if (Quality.showFps || Quality.notice > 0) {
+    ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+    ctx.font = `14px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    const msg = Quality.notice > 0 ? 'Effects lowered for smoother play (change in pause menu)' : `${Quality.fps} FPS  ·  ${FX.list.length} FX  ·  ${Quality.low ? 'LOW' : 'HIGH'}  ·  ${view.dpr}x`;
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(view.x + 4, view.y + 4, ctx.measureText(msg).width + 12, 22);
+    ctx.fillStyle = Quality.fps < 40 && !Quality.notice ? '#ff8a5a' : '#bfffcf'; ctx.fillText(msg, view.x + 10, view.y + 8);
+  }
   if (view.ch > view.cw * 1.1) {
     ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
     ctx.font = `20px ${FONT}`; ctx.textAlign = 'center'; ctx.fillStyle = '#ffe36b';
