@@ -268,10 +268,11 @@ function ultHits() {
 }
 const ACTIONS = {
   // ground chain: atk1 > atk2 > (neutral) atk3 | (toward) thrust | (away) launch
-  atk1: { dur: 0.28, trail: true, keys: [[0, 'idle'], [0.06, 'a1w'], [0.12, 'a1s'], [0.28, 'idle']],
-    hits: [{ t: 0.11, box: [0, 120, 40, 200], dmg: 26, kb: 120, stun: 0.36, arc: { r: 88, y: 132, a0: -2.3, span: 2.9 } }] },
-  atk2: { dur: 0.28, trail: true, keys: [[0, 'idle'], [0.06, 'a2w'], [0.12, 'a2s'], [0.28, 'idle']],
-    hits: [{ t: 0.11, box: [0, 120, 30, 215], dmg: 28, kb: 130, stun: 0.4, arc: { r: 88, y: 132, a0: 0.9, span: -2.9 } }] },
+  // light hits: 0.09 s startup; a queued follow-up cancels the recovery at `cancel`
+  atk1: { dur: 0.28, cancel: 0.2, trail: true, keys: [[0, 'idle'], [0.05, 'a1w'], [0.1, 'a1s'], [0.28, 'idle']],
+    hits: [{ t: 0.09, box: [0, 120, 40, 200], dmg: 26, kb: 120, stun: 0.36, arc: { r: 88, y: 132, a0: -2.3, span: 2.9 } }] },
+  atk2: { dur: 0.28, cancel: 0.2, trail: true, keys: [[0, 'idle'], [0.05, 'a2w'], [0.1, 'a2s'], [0.28, 'idle']],
+    hits: [{ t: 0.09, box: [0, 120, 30, 215], dmg: 28, kb: 130, stun: 0.4, arc: { r: 88, y: 132, a0: 0.9, span: -2.9 } }] },
   atk3: { dur: 0.46, trail: true, name: 'TRIPLE CUT', swing: 'swingHeavy', keys: [[0, 'idle'], [0.12, 'a3w'], [0.2, 'a3s'], [0.46, 'idle']],
     hits: [{ t: 0.19, box: [0, 140, 0, 225], dmg: 44, kb: 430, pop: 380, stun: 0.5, heavy: true, fin: true, arc: { r: 108, y: 140, a0: -1.9, span: 2.8, w: 32 } }] },
   thrust: { dur: 0.5, trail: true, name: 'PIERCING LUNGE', swing: 'swingHeavy', keys: [[0, 'idle'], [0.1, 'thrw'], [0.18, 'thrs'], [0.38, 'thrs'], [0.5, 'idle']],
@@ -280,10 +281,10 @@ const ACTIONS = {
   launch: { dur: 0.5, trail: true, name: 'RISING SLASH', swing: 'launch', keys: [[0, 'crouch'], [0.08, 'a2w'], [0.16, 'rise'], [0.5, 'idle']],
     hits: [{ t: 0.14, box: [-10, 130, 0, 250], dmg: 30, kb: 40, pop: 980, stun: 0.6, heavy: true, launcher: true, arc: { r: 100, y: 150, a0: 1.2, span: -3.6, w: 30 } }] },
   // air chain: air > air2 > slam
-  air: { dur: 0.3, trail: true, keys: [[0, 'air'], [0.06, 'airw'], [0.12, 'airs'], [0.3, 'fall']],
-    hits: [{ t: 0.11, box: [-10, 124, -50, 165], dmg: 28, kb: 140, airPop: 360, stun: 0.42, arc: { r: 86, y: 110, a0: -1.8, span: 2.6 } }] },
-  air2: { dur: 0.3, trail: true, keys: [[0, 'airs'], [0.06, 'a2w'], [0.12, 'a2s'], [0.3, 'fall']],
-    hits: [{ t: 0.11, box: [-10, 124, -50, 175], dmg: 28, kb: 100, airPop: 380, stun: 0.42, arc: { r: 86, y: 112, a0: 0.9, span: -2.9 } }] },
+  air: { dur: 0.3, cancel: 0.2, trail: true, keys: [[0, 'air'], [0.05, 'airw'], [0.1, 'airs'], [0.3, 'fall']],
+    hits: [{ t: 0.09, box: [-10, 124, -50, 165], dmg: 28, kb: 140, airPop: 360, stun: 0.42, arc: { r: 86, y: 110, a0: -1.8, span: 2.6 } }] },
+  air2: { dur: 0.3, cancel: 0.2, trail: true, keys: [[0, 'airs'], [0.05, 'a2w'], [0.1, 'a2s'], [0.3, 'fall']],
+    hits: [{ t: 0.09, box: [-10, 124, -50, 175], dmg: 28, kb: 100, airPop: 380, stun: 0.42, arc: { r: 86, y: 112, a0: 0.9, span: -2.9 } }] },
   slam: { dur: 0.62, trail: true, name: 'METEOR DROP', swing: 'swingHeavy', keys: [[0, 'airs'], [0.1, 'slamw'], [0.18, 'slams'], [0.62, 'crouch']],
     hits: [{ t: 0.17, box: [-30, 140, -170, 170], dmg: 40, kb: 120, stun: 0.6, heavy: true, fin: true, spike: true, arc: { r: 104, y: 120, a0: -2.0, span: 2.6, w: 32 } }] },
   dashAtk: { dur: 0.4, trail: true, name: 'GALE SLASH', keys: [[0, 'dash'], [0.08, 'a1w'], [0.14, 'dashs'], [0.4, 'idle']],
@@ -943,6 +944,8 @@ class Fighter {
       case 'ko': if (this.y <= 0) this.vx = approach(this.vx, 0, 900 * dt); break;
       case 'victory': this.vx = 0; break;
     }
+    // A move that started this frame plays its first frame now, so the pose answers the press on the very next draw.
+    if (this.state === 'action' && this.action && this.action.t === 0) this.updateAction(dt, inp, opp, B);
     // physics
     const hover = this.state === 'action' && this.action && this.action.hover;
     if (hover) { this.vy = 0; }
@@ -1042,7 +1045,7 @@ class Fighter {
     }
     if (A.hits) for (let i = 0; i < A.hits.length; i++) if (!a.done[i] && a.t >= A.hits[i].t) { a.done[i] = true; B.attackBox(this, A.hits[i]); }
     if (!this.action || this.action !== a) return;
-    if (a.t >= A.dur) {
+    if (a.t >= A.dur || (a.queue && A.cancel && a.t >= A.cancel)) {
       // the direction held as the chain continues picks the ender: toward = lunge, away = launcher
       const rel = Math.abs(inp.mx) > 0.3 ? Math.sign(inp.mx) * this.facing : 0;
       if (a.queue && a.kind === 'atk1') this.start('atk2');
@@ -1147,7 +1150,7 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => { Keys.down[e.code] = false; });
 window.addEventListener('blur', () => { Keys.down = {}; });
 // Short input buffer so a press during hitstun or recovery still comes out.
-const Buf = { jump: 0, dash: 0, ult: 0, skill: [0, 0, 0, 0], clear() { this.jump = this.dash = this.ult = 0; this.skill = [0, 0, 0, 0]; } };
+const Buf = { atk: 0, jump: 0, dash: 0, ult: 0, skill: [0, 0, 0, 0], clear() { this.atk = this.jump = this.dash = this.ult = 0; this.skill = [0, 0, 0, 0]; } };
 function readPlayerInput(dt) {
   const k = Keys.down, p = Keys.pressed, B = 0.2;
   let mx = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
@@ -1162,6 +1165,8 @@ function readPlayerInput(dt) {
   const buf = (v, key) => { Buf[key] = v ? B : Math.max(0, Buf[key] - dt); return Buf[key] > 0; };
   inp.jump = buf(inp.jump, 'jump'); inp.dash = buf(inp.dash, 'dash'); inp.ult = buf(inp.ult, 'ult');
   inp.skill = inp.skill.map((v, i) => { Buf.skill[i] = v ? B : Math.max(0, Buf.skill[i] - dt); return Buf.skill[i] > 0; });
+  // buffer attack taps too, so a quick tap during stun, landing or another swing is not lost
+  Buf.atk = p.KeyJ || Touch.atkTap ? B : Math.max(0, Buf.atk - dt); if (Buf.atk > 0) inp.atk = true;
   Keys.pressed = {}; Touch.jump = false; Touch.atkTap = false; Touch.skill = [false, false, false, false]; Touch.dash = false; Touch.ult = false; Touch.swap = -1;
   return inp;
 }
@@ -1681,7 +1686,8 @@ const Battle = {
     c.restore();
   },
   drawFighterFull(c, f) {
-    if (!f.onField) return;
+    // Hit flash: draw normally, then add a bright copy on top (below). Canvas filters cost 30x a normal frame and stalled every hit.
+    if (!f.onField) return; const flash = f.hitFlash; f.hitFlash = 0;
     const sk = renderFighter(c, f);
     const a = f.action;
     if (f.state === 'action' && a && ACTIONS[a.kind].trail && a.t < ACTIONS[a.kind].dur * 0.7) {
@@ -1689,6 +1695,8 @@ const Battle = {
     }
     this.drawTrail(c, f);
     if (f.inv > 0 && f.state === 'idle' && Math.floor(f.inv * 20) % 2) { c.save(); c.globalAlpha = 0.25; c.globalCompositeOperation = 'lighter'; renderFighter(c, f, { noFlash: true }); c.restore(); }
+    f.hitFlash = flash;
+    if (flash > 0) { c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.9; renderFighter(c, f, { noFlash: true }); c.restore(); }
   },
   draw(c) {
     const sx = this.shake ? rand(-this.shake, this.shake) : 0, sy = this.shake ? rand(-this.shake, this.shake) * 0.6 : 0;
