@@ -715,8 +715,35 @@ function drawBody(c, f, sk, o = {}) {
 function renderFighter(c, f, o = {}) {
   const pose = fighterPose(f);
   const sk = skel(f.x, o.gy ?? GROUND, f.y, pose, f.facing, o.S || 1);
-  drawBody(c, f, sk, o);
+  if (f.def.sprite) drawSprite(c, f, sk, pose, o); else drawBody(c, f, sk, o);
   return sk;
+}
+// image fighters (Dean's illustrated characters): one picture, animated with lean, bob, squash and tilt
+const SPRITES = {};
+function spriteReady(def) { const im = SPRITES[def.id]; return !!(im && im.complete && im.naturalWidth); }
+function drawSprite(c, f, sk, pose, o) {
+  if (!spriteReady(f.def)) return;
+  const img = SPRITES[f.def.id], S = sk.S, gy = o.gy ?? GROUND, h = 252 * S, w = (h * img.naturalWidth) / img.naturalHeight;
+  c.save();
+  c.globalAlpha *= (o.alpha ?? 1) * f.fade;
+  c.translate(f.x, gy - f.y);
+  const lying = (f.state === 'down' || f.state === 'ko') && f.y <= 0.5;
+  let rot = clamp(pose.lean, -0.6, 0.6) * 0.45 * f.facing, dx = 0, dy = 0, sy = 1;
+  if (lying) rot = -Math.PI / 2 * f.facing;
+  else if (f.state === 'launched' || f.state === 'ko') rot = -clamp(f.t * 3, 0, 1) * 0.9 * f.facing;
+  else if (f.state === 'hurt') rot = -0.18 * f.facing;
+  else if (f.state === 'walk') { dy = -Math.abs(Math.sin(f.walkP * 0.5)) * 7 * S; rot += Math.sin(f.walkP * 0.5) * 0.05; }
+  else if (f.state === 'victory') dy = -Math.abs(Math.sin(f.t * 7)) * 22 * S;
+  else if (f.state === 'action') { dx = (sk.hF[0] - f.x) * 0.25; rot += 0.12 * f.facing; }
+  else if (f.state === 'idle' || f.state === 'enter') sy = 1 + Math.sin(f.anim * 3.2) * 0.012;
+  if (f.squash > 0) { const q = f.squash * 0.16; c.scale(1 + q, 1 - q); }
+  c.translate(dx, dy);
+  if (lying) { c.translate(0, -w * 0.45); c.rotate(rot); c.translate(0, h * 0.5 - w * 0.1); }
+  else c.rotate(rot);
+  c.scale(f.facing * (f.def.sprite.faces || 1), sy);
+  if (f.hitFlash > 0 && !o.noFlash) c.filter = 'brightness(2.2) saturate(0.4)';
+  c.drawImage(img, -w / 2, -h, w, h);
+  c.restore();
 }
 
 // ============================================================== FX
@@ -1339,6 +1366,15 @@ function skillGlyph(c, type, x, y, r) {
 }
 function drawPortrait(c, f, cx, cy, r, facing) {
   c.save(); c.beginPath(); c.arc(cx, cy, r, 0, TAU); c.clip();
+  if (f.def.sprite) {
+    const g = c.createRadialGradient(cx, cy - r * 0.3, r * 0.1, cx, cy, r); g.addColorStop(0, shade(f.E.main, 0.45)); g.addColorStop(1, shade(f.E.dark, -0.35));
+    c.fillStyle = g; c.fillRect(cx - r, cy - r, r * 2, r * 2);
+    if (spriteReady(f.def)) {
+      const [hx, hy, hr] = f.def.sprite.head, k = (r * 1.05) / hr;
+      c.translate(cx, cy + r * 0.12); c.scale(facing * (f.def.sprite.faces || 1) * k, k); c.drawImage(SPRITES[f.def.id], -hx, -hy);
+    }
+    c.restore(); return;
+  }
   const g = c.createRadialGradient(cx, cy - r * 0.3, r * 0.1, cx, cy, r); g.addColorStop(0, shade(f.E.main, 0.45)); g.addColorStop(1, shade(f.E.dark, -0.35));
   c.fillStyle = g; c.fillRect(cx - r, cy - r, r * 2, r * 2);
   c.beginPath(); c.ellipse(cx - facing * r * 0.05, cy + r * 1.05, r * 0.78, r * 0.52, 0, 0, TAU); c.fillStyle = f.L.coat || f.L.skin; c.fill(); c.lineWidth = 3; c.strokeStyle = INK; c.stroke();
@@ -2047,19 +2083,31 @@ const Battle = {
 };
 
 // ============================================================== profile + economy (local mock state, no real payments)
-const ROSTER = HEROES.concat(DEMONS);
+// Dean's illustrated characters (image sprites in assets/fighters). Names, elements and skills are placeholders.
+const KIDS = [
+  { id: 'amani', name: 'AMANI', title: 'Puff Power', el: 'fire', hp: 940, speed: 1.06, sprite: { src: 'assets/fighters/amani.png', head: [150, 120, 80] },
+    look: { skin: '#a8603a', coat: '#f7a24a' }, skills: [['rush', 'Puff Dash'], ['wave', 'Sun Ball'], ['rise', 'Skip Up'], ['burst', 'Big Stomp']], ult: 'Sunshine Storm' },
+  { id: 'jabari', name: 'JABARI', title: 'Swift Runner', el: 'water', hp: 900, speed: 1.16, sprite: { src: 'assets/fighters/jabari.png', head: [160, 112, 76] },
+    look: { skin: '#8a4a2a', coat: '#2a6af0' }, skills: [['rush', 'Sprint'], ['wave', 'Splash Shot'], ['rain', 'Rain Run'], ['burst', 'Wave Spin']], ult: 'Marathon Rush' },
+];
+const ROSTER = HEROES.concat(DEMONS, KIDS);
+KIDS.forEach((d) => { const im = new Image(); im.src = d.sprite.src; SPRITES[d.id] = im; });
+const spritesReady = Promise.all(KIDS.map((d) => new Promise((r) => { const im = SPRITES[d.id]; if (im.complete) r(); else { im.onload = r; im.onerror = r; } })));
 const META = {
   sora: { region: 'East Africa', price: 0, desc: 'A calm river guardian who reads a fight like a current. Sora strikes in long, sweeping arcs and punishes anyone who rushes in carelessly.' },
   hana: { region: 'Asian', price: 0, desc: 'Light on her feet and hard to pin down, Hana fights with a war fan and a storm of petals. She wins with speed, feints and relentless pressure.' },
   kenji: { region: 'West African', price: 0, desc: 'A wandering swordsman who carries the storm in his blade. Kenji trades caution for raw power and closes any distance in a single flash.' },
   maw: { region: 'South Africa', price: 72, desc: 'A grinning shadow that feeds on fear. Hollowmaw lurks at mid range and drags opponents into the dark with void orbs and pillars.' },
   cinder: { region: 'West African', price: 96, desc: 'A furnace-hearted brute who shrugs off blows. Cinder Oni is slow, but one swing of his club can turn a whole round around.' },
+  amani: { region: 'East Africa', price: 0, desc: 'A fearless kid with puff pigtails and a grin. Amani skips into range, stomps the ground and lights up the sky with a sunshine storm.' },
+  jabari: { region: 'East Africa', price: 0, desc: 'The fastest kid in the village. Jabari never stops running: he darts in, splashes foes from range and is gone before they can swing back.' },
   veil: { region: 'Asian', price: 120, desc: 'A silent witch of the high snows. Veil freezes the field with needles of ice and keeps enemies at the end of her sickle.' },
 };
 ROSTER.forEach((d) => Object.assign(d, META[d.id]));
 const REGIONS = ['West African', 'South Africa', 'East Africa', 'Asian'];
 const STAGES = ['KUSHABA', 'MAJI FALLS', 'PWANI COAST', 'MLIMA PASS', 'JANGWANI', 'MSITU', 'KILELE'];
 const CHAPTERS = STAGES.length, LEVELS = 15;
+const owns = (i) => ROSTER[i].price === 0 || Save.data.owned.includes(i);
 (function fixSave() {
   const d = Save.data;
   if (!Array.isArray(d.owned)) d.owned = [0, 1, 2];
@@ -2068,10 +2116,9 @@ const CHAPTERS = STAGES.length, LEVELS = 15;
   if (!d.levels || typeof d.levels !== 'object') d.levels = {};
   if (!d.names || typeof d.names !== 'object') d.names = {};
   const o = d.order;
-  if (!(Array.isArray(o) && o.length === 3 && new Set(o).size === 3 && o.every((i) => d.owned.includes(i)))) d.order = [0, 1, 2];
+  if (!(Array.isArray(o) && o.length === 3 && new Set(o).size === 3 && o.every((i) => i < ROSTER.length && owns(i)))) d.order = [0, 1, 2];
 })();
 const dispName = (def) => Save.data.names[def.id] || def.name;
-const owns = (i) => Save.data.owned.includes(i);
 const heroLvl = (i) => Save.data.levels[ROSTER[i].id] || 1;
 const MAX_LVL = 10;
 const upgradeCost = (i) => 150 * heroLvl(i);
@@ -2307,13 +2354,15 @@ function grayify(cv) {
   for (let k = 0; k < d.length; k += 4) { const v = d[k] * 0.3 + d[k + 1] * 0.59 + d[k + 2] * 0.11; d[k] = d[k + 1] = d[k + 2] = v * 0.9 + 18; }
   g.putImageData(im, 0, 0);
 }
+function grayifySafe(cv) { try { grayify(cv); } catch (e) { const g = cv.getContext('2d'); g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(90,90,90,0.75)'; g.fillRect(0, 0, cv.width, cv.height); } }
 function fighterThumb(i, gray) {
   const key = `f${i}${gray ? 'g' : ''}`;
   if (Thumbs[key]) return Thumbs[key];
   const cv = document.createElement('canvas'); cv.width = 260; cv.height = 340;
   const f = new Fighter(ROSTER[i], 0); f.anim = 0.6; f.x = 130; f.facing = 1; f.onField = true;
   renderFighter(cv.getContext('2d'), f, { gy: 330, S: 1 });
-  if (gray) grayify(cv);
+  if (gray) grayifySafe(cv);
+  if (ROSTER[i].sprite && !spriteReady(ROSTER[i])) return cv;
   return (Thumbs[key] = cv);
 }
 function portraitThumb(i, gray) {
@@ -2322,7 +2371,8 @@ function portraitThumb(i, gray) {
   const cv = document.createElement('canvas'); cv.width = cv.height = 96;
   const f = new Fighter(ROSTER[i], 0); f.anim = 0.6;
   drawPortrait(cv.getContext('2d'), f, 48, 48, 46, 1);
-  if (gray) grayify(cv);
+  if (gray) grayifySafe(cv);
+  if (ROSTER[i].sprite && !spriteReady(ROSTER[i])) return cv;
   return (Thumbs[key] = cv);
 }
 function circleImg(c, img, x, y, r) { c.save(); c.beginPath(); c.arc(x, y, r, 0, TAU); c.clip(); c.drawImage(img, x - r, y - r, r * 2, r * 2); c.restore(); }
@@ -2444,7 +2494,7 @@ const Title = {
   t: 0, crowd: [],
   open() {
     this.t = 0;
-    const L = [[3, 330, 300, 0.56, 1], [5, 544, 300, 0.56, -1], [2, 437, 292, 0.6, 1], [4, 245, 392, 0.7, 1], [1, 629, 392, 0.7, -1], [0, 437, 398, 0.78, 1]];
+    const L = [[3, 330, 300, 0.56, 1], [5, 544, 300, 0.56, -1], [2, 437, 292, 0.6, 1], [4, 245, 392, 0.7, 1], [1, 629, 392, 0.7, -1], [6, 140, 400, 0.72, 1], [7, 735, 400, 0.72, -1], [0, 437, 398, 0.78, 1]];
     this.crowd = L.map(([i, x, gy, S, facing]) => { const f = new Fighter(ROSTER[i], 0); Object.assign(f, { x, facing, onField: true, gy, S }); return f; });
   },
   update(dt) { this.t += dt; this.crowd.forEach((f) => { f.anim += dt; }); },
@@ -2523,7 +2573,7 @@ const Shop = {
     const coinPrice = (n, col = '#ffffff') => (cx, cy) => { coinIcon(c, cx - 14, cy, 0.75); label(c, String(n), cx + 6, cy + 1, 13, { font: OJ, ls: 1.5, color: col }); };
     if (this.tab === 'packs') {
       ROSTER.forEach((d, i) => {
-        const [x, y] = pos(i), have = owns(i);
+        const x = 247 + (i % 4) * 146, y = 90 + Math.floor(i / 4) * 147, have = owns(i);
         const art = (cx, top) => c.drawImage(fighterThumb(i), cx - 72, top - 42, 143, 187);
         const price = have ? (cx, cy) => label(c, 'OWNED', cx, cy + 1, 13, { font: OJ, ls: 2, color: '#68ff17' })
           : d.price === 0 ? (cx, cy) => label(c, 'Free', cx, cy + 1, 13, { font: OJ, ls: 2 }) : coinPrice(d.price, Save.data.coins >= d.price ? '#ffffff' : '#ff8a7a');
@@ -2607,18 +2657,18 @@ const Heroes = {
       cx += w + 12;
     });
     const list = ROSTER.map((dd, k) => k).filter((k) => this.region === null || ROSTER[k].region === REGIONS[this.region]);
-    c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(24, 348); c.lineTo(24 + Math.max(0, list.length - 1) * 74 + 56, 348); c.stroke();
+    c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(24, 348); c.lineTo(24 + Math.max(0, list.length - 1) * 64 + 52, 348); c.stroke();
     list.forEach((k, n) => {
-      const x = 24 + n * 74, y = 315, mine = owns(k), afford = Save.data.coins >= ROSTER[k].price, on = k === this.sel;
-      rrect(c, x, y, 56, 67, 3); c.fillStyle = mine ? '#1d3a2a' : '#152018'; c.fill();
-      c.save(); rrect(c, x, y, 56, 67, 3); c.clip(); c.drawImage(fighterThumb(k, !mine && !afford), x - 19, y - 28, 94, 123); c.restore();
-      rrect(c, x, y, 56, 67, 3); c.lineWidth = on ? 2 : 1.2; c.strokeStyle = on ? '#f2b51a' : 'rgba(255,255,255,0.6)'; c.stroke();
+      const x = 24 + n * 64, y = 315, mine = owns(k), afford = Save.data.coins >= ROSTER[k].price, on = k === this.sel;
+      rrect(c, x, y, 52, 67, 3); c.fillStyle = mine ? '#1d3a2a' : '#152018'; c.fill();
+      c.save(); rrect(c, x, y, 52, 67, 3); c.clip(); c.drawImage(fighterThumb(k, !mine && !afford), x - 21, y - 28, 94, 123); c.restore();
+      rrect(c, x, y, 52, 67, 3); c.lineWidth = on ? 2 : 1.2; c.strokeStyle = on ? '#f2b51a' : 'rgba(255,255,255,0.6)'; c.stroke();
       if (o.includes(k)) label(c, String(o.indexOf(k) + 1), x + 9, y + 10, 11, { font: OJ, color: '#f2b51a' });
       if (!mine) {
-        if (!afford) { c.fillStyle = 'rgba(0,0,0,0.35)'; rrect(c, x, y, 56, 67, 3); c.fill(); lockIcon(c, x + 28, y + 30, 1.1); }
-        coinIcon(c, x + 14, y + 57, 0.62); label(c, String(ROSTER[k].price), x + 36, y + 58, 11, { font: OJ, ls: 0.5, color: afford ? '#ffffff' : 'rgba(255,255,255,0.55)' });
+        if (!afford) { c.fillStyle = 'rgba(0,0,0,0.35)'; rrect(c, x, y, 52, 67, 3); c.fill(); lockIcon(c, x + 26, y + 30, 1.1); }
+        coinIcon(c, x + 12, y + 57, 0.62); label(c, String(ROSTER[k].price), x + 33, y + 58, 11, { font: OJ, ls: 0.5, color: afford ? '#ffffff' : 'rgba(255,255,255,0.55)' });
       }
-      fhit(x, y, 56, 67, () => { this.pick(k); Sound.play('ui'); });
+      fhit(x, y, 52, 67, () => { this.pick(k); Sound.play('ui'); });
     });
     // details card
     stonePanel(c, 548, 60, 310, 342);
@@ -2904,5 +2954,5 @@ requestAnimationFrame(frame);
 const fontsReady = document.fonts && document.fonts.load
   ? Promise.race([Promise.all([document.fonts.load(`40px "Bangers"`), document.fonts.load(`40px "Permanent Marker"`), document.fonts.load(`700 20px "Ojuju"`), document.fonts.load(`700 20px "Poppins"`), document.fonts.load(`600 20px "Poppins"`), document.fonts.load(`500 20px "Poppins"`)]), new Promise((r) => setTimeout(r, 2500))])
   : Promise.resolve();
-fontsReady.catch(() => {}).then(boot);
+Promise.all([fontsReady.catch(() => {}), Promise.race([spritesReady, new Promise((r) => setTimeout(r, 3000))])]).then(boot);
 })();

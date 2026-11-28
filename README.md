@@ -33,8 +33,9 @@ Open `index.html` in a browser, or serve the folder (`npx serve .` or `python3 -
 - **Cast** (all original):
   - Heroes: Sora (water, katana), Hana (blossom, war fan), Kenji (thunder, odachi)
   - Demons: Hollowmaw (shadow, claws), Cinder Oni (fire, club), Veil Witch (frost, sickle)
+  - Kids: Amani (fire) and Jabari (water), drawn from Dean's illustrations in `assets/fighters/`. They are image sprites animated with lean, bob and tilt rather than the procedural rig. Names, elements and skills are placeholders.
 - **AI** opponent at three difficulty levels. It tags out when low on health and saves its ultimate.
-- Sound effects are synthesised with WebAudio, so the game has no asset files. Progress is saved in `localStorage`.
+- Sound effects are synthesised with WebAudio. The only asset files are the two character pictures in `assets/fighters/`. Progress is saved in `localStorage`.
 
 ## Controls
 
