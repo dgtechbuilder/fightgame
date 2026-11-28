@@ -56,7 +56,8 @@ function toWorld(cx, cy) {
 }
 const FONT = '"Bangers", Impact, "Arial Black", sans-serif';
 const BRUSH = '"Permanent Marker", "Bangers", Impact, sans-serif';
-const isTouch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+// Starts from the primary pointer, then follows whatever the player last used (touchscreen laptops, Bluetooth keyboards).
+let isTouch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 
 // ============================================================== save
 const Save = {
@@ -157,6 +158,9 @@ const Sound = {
         case 'zap': this.hiss(0.2, 0.3, 'highpass', 2000, 6000); this.tone('square', 800, 100, 0.15, 0.05); break;
         case 'boom': this.send = 0.4; this.tone('sine', 90, 30, 0.5, 0.8); this.hiss(0.45, 0.45, 'lowpass', 1500, 100); break;
         case 'dash': this.hiss(0.15, 0.2, 'bandpass', 1200, 4000, 1); break;
+        case 'block': this.tone('triangle', 1250, 900, 0.06, 0.12); this.hiss(0.05, 0.22, 'bandpass', 3800, 2200, 4); this.tone('sine', 180, 90, 0.08, 0.25); break;
+        case 'parry': this.send = 0.5; this.tone('triangle', 1760, 1760, 0.35, 0.12); this.tone('triangle', 2637, 2637, 0.3, 0.07, 0.02); this.hiss(0.08, 0.3, 'highpass', 6000, 3000, 1); break;
+        case 'guardBreak': this.send = 0.4; this.tone('square', 620, 120, 0.3, 0.12); this.hiss(0.3, 0.45, 'bandpass', 2400, 300, 1.4); this.tone('sine', 140, 40, 0.35, 0.6); break;
         case 'jump': this.tone('sine', 300, 520, 0.09, 0.08); break;
         case 'ult': this.send = 0.4; [220, 277, 330, 440].forEach((f, i) => this.tone('sawtooth', f, f * 1.5, 0.9, 0.045, i * 0.03)); this.hiss(1, 0.22, 'bandpass', 300, 5000, 1); break;
         case 'ko': this.send = 0.5; this.tone('sawtooth', 400, 60, 0.8, 0.1); this.tone('sine', 120, 30, 0.8, 0.5); this.hiss(0.6, 0.3, 'lowpass', 2000, 80); break;
@@ -247,6 +251,7 @@ const POSES = {
   victory: P(0.0, [2.9, 3.1], [-0.3, 0.3], [0.25, 0], [-0.25, 0], 3.1),
   down: P(0.0, [0.4, 0.6], [-0.4, -0.2], [0.15, 0.05], [-0.15, 0], 1.0),
   crouch: P(0.3, [0.8, 1.6], [-0.4, 0.4], [1.1, -0.2], [-0.6, 0.4], 2.0),
+  guard: P(-0.08, [1.25, 2.65], [0.95, 2.35], [0.55, -0.05], [-0.5, 0.15], 2.85, { head: 0.12 }),
 };
 function lerpPose(a, b, k) {
   const L2 = (p, q) => [lerp(p[0], q[0], k), lerp(p[1], q[1], k)];
@@ -677,6 +682,7 @@ function fighterPose(f) {
     case 'walk': return walkPose(f.walkP);
     case 'air': return f.vy > 0 ? POSES.air : lerpPose(POSES.air, POSES.fall, clamp(-f.vy / 600, 0, 1));
     case 'hurt': case 'launched': return POSES.hurt;
+    case 'guard': return f.bstun > 0 ? lerpPose(POSES.guard, POSES.hurt, 0.25) : POSES.guard;
     case 'down': case 'ko': return POSES.down;
     case 'victory': return lerpPose(idle, POSES.victory, clamp(f.t / 0.3, 0, 1));
     case 'action': {
@@ -865,7 +871,9 @@ function drawFX(c, layer) {
 }
 
 // ============================================================== fighter
-function blankInput() { return { mx: 0, jump: false, atk: false, skill: [false, false, false, false], dash: false, ult: false, swap: -1 }; }
+function blankInput() { return { mx: 0, jump: false, atk: false, guard: false, skill: [false, false, false, false], dash: false, ult: false, swap: -1 }; }
+// Guard tuning: chip damage taken through a block, guard-meter cost per point of damage, parry window.
+const GUARD = { chip: 0.12, cost: 0.55, ultCost: 1.6, regen: 22, regenDelay: 0.9, parry: 0.14, breakStun: 0.95 };
 class Fighter {
   constructor(def, team) {
     this.def = def; this.team = team; this.L = def.look; this.el = def.el; this.E = ELEMENTS[def.el];
@@ -876,6 +884,7 @@ class Fighter {
     this.stun = 0; this.inv = 0; this.hitFlash = 0; this.onField = false; this.fade = 1; this.sway = 0;
     this.trail = []; this.passThrough = false; this.airAtk = 0; this.ghostT = 0;
     this.squash = 0; this.comboHits = 0; this.bounce = false;
+    this.guard = 100; this.guardT = 0; this.guardIdle = 0; this.bstun = 0;
   }
   hurtbox() { const lying = this.state === 'down' || this.state === 'ko'; return { x0: this.x - 26, x1: this.x + 26, y0: this.y, y1: this.y + (lying ? 50 : 215) }; }
   start(kind, extra) { if (this.team === 0) Buf.clear(); this.action = Object.assign({ kind, t: 0, done: [], flags: {} }, extra || {}); this.state = 'action'; this.t = 0; this.trail.length = 0; }
@@ -914,6 +923,8 @@ class Fighter {
     if (this.hitFlash > 0) this.hitFlash -= dt;
     if (this.fade < 1) this.fade = Math.min(1, this.fade + dt * 3);
     if (this.squash > 0) this.squash = Math.max(0, this.squash - dt * 7);
+    this.guardIdle += dt;
+    if (this.state !== 'guard' && this.guardIdle > GUARD.regenDelay && this.guard < 100) this.guard = Math.min(100, this.guard + GUARD.regen * dt);
     if (this.state === 'idle' || this.state === 'walk') this.comboHits = 0;
     this.passThrough = false;
     const sp = 300 * (this.def.speed || 1);
@@ -922,6 +933,7 @@ class Fighter {
       case 'enter': this.vx = 0; faceOpp(); if (this.t > 0.45) this.state = 'idle'; break;
       case 'idle': case 'walk': {
         faceOpp();
+        if (inp.guard && this.y <= 0) { this.state = 'guard'; this.guardT = 0; this.bstun = 0; this.vx = 0; break; }
         if (this.tryCommands(inp, B)) break;
         if (inp.jump) { if (this.team === 0) Buf.clear(); this.vy = 880; this.state = 'air'; this.airAtk = 0; Sound.play('jump'); dust(this.x, 4); break; }
         const mx = Math.abs(inp.mx) > 0.15 ? inp.mx : 0;
@@ -938,6 +950,14 @@ class Fighter {
         break;
       }
       case 'action': this.updateAction(dt, inp, opp, B); break;
+      case 'guard':
+        // hold to guard; blockstun locks you in briefly, then attack, skill or dash out of it
+        this.guardT += dt; this.vx = approach(this.vx, 0, 1600 * dt);
+        if (this.bstun > 0) { this.bstun -= dt; break; }
+        faceOpp();
+        if (!inp.guard) { this.state = 'idle'; break; }
+        if (inp.atk || inp.dash || inp.ult || inp.skill.some(Boolean)) this.tryCommands(inp, B);
+        break;
       case 'hurt': this.stun -= dt; this.vx = approach(this.vx, 0, 1400 * dt); if (this.stun <= 0) this.state = this.y > 0 ? 'air' : 'idle'; break;
       case 'down': this.vx = approach(this.vx, 0, 1200 * dt); if (this.t > 0.6) { this.state = 'idle'; this.inv = 0.45; } break;
       case 'ko': if (this.y <= 0) this.vx = approach(this.vx, 0, 900 * dt); break;
@@ -1075,11 +1095,41 @@ class Fighter {
 
 // ============================================================== AI
 class AI {
-  constructor(diff) { this.diff = diff; this.t = 0.6; this.mx = 0; this.hold = 0; this.cdir = 0; this.react = [0.45, 0.27, 0.15][diff]; this.aggr = [0.45, 0.65, 0.85][diff]; }
+  constructor(diff) {
+    this.diff = diff; this.t = 0.6; this.mx = 0; this.hold = 0; this.cdir = 0; this.react = [0.45, 0.27, 0.15][diff]; this.aggr = [0.45, 0.65, 0.85][diff];
+    this.guardHold = 0; this.parryOK = false; this.seenAct = null; this.blockP = [0.12, 0.3, 0.55][diff];
+  }
+  // Decide whether to raise a guard against a new attack or an incoming projectile.
+  guardCheck(dt, f, o, B) {
+    if (this.guardHold > 0) {
+      this.guardHold -= dt;
+      if (this.guardHold <= 0 && this.diff === 2) this.t = 0; // hard foes punish right after blocking
+      // the guard state resets guardT on entry; skipping the parry window unless this block was rolled as a parry
+      if (f.state === 'guard' && !this.parryOK && f.guardT < GUARD.parry) f.guardT = GUARD.parry + 0.01;
+      return this.guardHold > 0;
+    }
+    if (f.state !== 'idle' && f.state !== 'walk') return false;
+    const dist = Math.abs(o.x - f.x);
+    let threat = 0;
+    if (o.state === 'action' && o.action && o.action !== this.seenAct) {
+      this.seenAct = o.action;
+      const A = ACTIONS[o.action.kind];
+      if (A && A.hits && dist < 260) threat = Math.max(0.15, A.dur - o.action.t);
+    }
+    for (const p of B.proj) {
+      if (p.team === f.team || p.aiSeen) continue;
+      const ahead = (f.x - p.x) * Math.sign(p.vx);
+      if (ahead > 0 && ahead < 340) { p.aiSeen = true; threat = Math.max(threat, ahead / Math.abs(p.vx) + 0.15); }
+    }
+    if (!threat || Math.random() >= this.blockP) return false;
+    this.guardHold = threat + rand(0.05, 0.25); this.hold = 0; this.parryOK = this.diff === 2 && Math.random() < 0.2;
+    return true;
+  }
   think(dt, f, o, team, B) {
     const inp = blankInput();
     if (!f || !f.onField || !o || !o.onField) return inp;
     this.t -= dt;
+    if (this.guardCheck(dt, f, o, B)) { inp.guard = true; this.mx = 0; return inp; }
     if (this.hold > 0) { this.hold -= dt; inp.atk = true; } else this.cdir = 0;
     inp.mx = this.mx;
     // mid-combo steering: hold a direction to pick the chain ender, chase launchers
@@ -1102,6 +1152,10 @@ class AI {
     if (o.state === 'action' && dist < 170 && Math.random() < 0.1 * (this.diff + 1)) { inp.dash = true; inp.mx = -dir; this.mx = 0; return inp; }
     if (dist < 150) {
       this.mx = 0;
+      if (o.state === 'guard' && r < 0.45) { // pressure a guard with multi-hit skills to break it
+        let i = idx('burst'); if (i < 0) i = idx('rush');
+        if (i >= 0) { inp.skill[i] = true; return inp; }
+      }
       const q = Math.random();
       if (q < this.aggr * 0.72) {
         this.hold = rand(0.35, 0.9); inp.atk = true;
@@ -1137,7 +1191,7 @@ const CTRL = {
   s: [{ x: 1000, y: 546, r: 42 }, { x: 1010, y: 430, r: 42 }, { x: 1086, y: 342, r: 42 }, { x: 1192, y: 326, r: 42 }],
 };
 window.addEventListener('keydown', (e) => {
-  Sound.init();
+  Sound.init(); isTouch = false;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (!Keys.down[e.code]) Keys.pressed[e.code] = true;
   Keys.down[e.code] = true;
@@ -1145,7 +1199,8 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Enter' && Game.scene === 'lobby' && !Lobby.panel) Lobby.start();
 });
 window.addEventListener('keyup', (e) => { Keys.down[e.code] = false; });
-window.addEventListener('blur', () => { Keys.down = {}; });
+function releaseAll() { Keys.down = {}; Touch.stickId = null; Touch.mx = 0; Touch.my = 0; Touch.atkId = null; }
+window.addEventListener('blur', releaseAll);
 // Short input buffer so a press during hitstun or recovery still comes out.
 const Buf = { jump: 0, dash: 0, ult: 0, skill: [0, 0, 0, 0], clear() { this.jump = this.dash = this.ult = 0; this.skill = [0, 0, 0, 0]; } };
 function readPlayerInput(dt) {
@@ -1155,6 +1210,7 @@ function readPlayerInput(dt) {
   const inp = {
     mx, jump: !!(p.KeyW || p.ArrowUp || p.Space || Touch.jump),
     atk: !!(k.KeyJ || p.KeyJ || Touch.atkId !== null || Touch.atkTap),
+    guard: !!(k.KeyS || k.ArrowDown || (Touch.stickId !== null && Touch.my > 0.5)),
     skill: [p.KeyK || Touch.skill[0], p.KeyL || Touch.skill[1], p.KeyU || Touch.skill[2], p.KeyI || Touch.skill[3]].map(Boolean),
     dash: !!(p.ShiftLeft || p.ShiftRight || Touch.dash), ult: !!(p.KeyO || Touch.ult),
     swap: p.KeyQ ? 0 : p.KeyE ? 1 : Touch.swap,
@@ -1172,6 +1228,7 @@ const UI = { list: [], add(r) { this.list.push(r); }, reset() { this.list = []; 
 
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault(); Sound.init(); canvas.focus();
+  if (e.pointerType === 'touch') isTouch = true; else if (e.pointerType === 'mouse') isTouch = false;
   try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
   const p = toWorld(e.clientX, e.clientY);
   const u = UI.hit(p.x, p.y);
@@ -1201,7 +1258,7 @@ function pointerEnd(e) {
 canvas.addEventListener('pointerup', pointerEnd);
 canvas.addEventListener('pointercancel', pointerEnd);
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-document.addEventListener('visibilitychange', () => { if (document.hidden && Game.scene === 'battle' && !Battle.paused && Battle.phase !== 'end') Battle.togglePause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); if (document.hidden && Game.scene === 'battle' && !Battle.paused && Battle.phase !== 'end') Battle.togglePause(); });
 
 // ============================================================== backgrounds
 const BG = {};
@@ -1374,7 +1431,7 @@ const Battle = {
     if (idx === undefined || this.phase !== 'play' || T.swapCd > 0) return;
     const nx = T.f[idx];
     if (nx.hp <= 0) return;
-    if (!['idle', 'walk', 'air', 'action'].includes(cur.state) || (cur.action && cur.action.kind === 'ult')) return;
+    if (!['idle', 'walk', 'air', 'action', 'guard'].includes(cur.state) || (cur.action && cur.action.kind === 'ult')) return;
     this.swapIn(t, idx, false);
   },
   swapIn(t, idx, forced) {
@@ -1464,6 +1521,10 @@ const Battle = {
   },
   applyHit(att, def, h) {
     if (!def.onField || def.inv > 0 || def.state === 'ko' || def.state === 'enter' || def.state === 'down') return false;
+    if (def.state === 'guard') {
+      const bdir = h.dir || (h.aoe ? Math.sign(def.x - att.x) || att.facing : att.facing);
+      if (bdir === -def.facing) return this.blockHit(att, def, h, bdir);
+    }
     // light damage scaling on long combos keeps juggles from running away
     const scale = Math.max(0.55, 1 - Math.max(0, def.comboHits - 5) * 0.04);
     const dmg = Math.max(1, Math.round(h.dmg * scale * (att.team === 1 ? this.dmgMul : 1) * rand(0.92, 1.08)));
@@ -1489,6 +1550,44 @@ const Battle = {
     } else {
       def.state = 'hurt'; def.stun = h.stun || 0.3; def.vx = dir * h.kb; def.t = 0;
     }
+    return true;
+  },
+  // A hit that lands on a guard from the front: parry, block with chip damage, or guard break.
+  blockHit(att, def, h, dir) {
+    const isUlt = att.action && att.action.kind === 'ult' && !h.proj;
+    const hy = h.hy || 125, hx = def.x + def.facing * 34, sy = GROUND - def.y - hy;
+    def.guardIdle = 0;
+    // parry: guard pressed just before the hit. No damage, and a melee attacker is left open.
+    if (def.guardT <= GUARD.parry && !isUlt) {
+      def.bstun = 0; def.energy = Math.min(100, def.energy + 8); def.guard = Math.min(100, def.guard + 10);
+      FX.add({ type: 'ring', x: hx, y: sy, life: 0.3, size: 14, r1: 120, w: 8, color: '#ffffff' });
+      FX.add({ type: 'star', x: hx, y: sy, size: 80, color: def.E.light, rot: rand(0, TAU), life: 0.22 });
+      FX.add({ type: 'text', x: def.x, y: sy - 70, text: 'PARRY!', size: 46, font: BRUSH, lw: 7, pop: 8, rise: 20, color: '#ffffff', life: 0.7 });
+      this.hitstop = Math.max(this.hitstop, 0.12); this.flash = Math.max(this.flash, 0.06); this.flashColor = '#ffffff';
+      Sound.play('parry');
+      if (!h.proj && att.onField && !(att.action && att.action.kind === 'ult')) {
+        att.action = null; att.trail.length = 0; att.state = 'hurt'; att.stun = 0.55; att.t = 0; att.vx = -att.facing * 140;
+      }
+      return true;
+    }
+    const chip = Math.max(1, Math.round(h.dmg * (isUlt ? GUARD.chip * 2.5 : GUARD.chip) * (att.team === 1 ? this.dmgMul : 1)));
+    def.hp = Math.max(1, def.hp - chip);
+    def.guard -= h.dmg * (isUlt ? GUARD.ultCost : GUARD.cost);
+    att.energy = Math.min(100, att.energy + chip * 0.5); def.energy = Math.min(100, def.energy + h.dmg * 0.08);
+    emit(att.el, hx, sy, 5, 260);
+    for (let i = 0; i < 6; i++) { const a = rand(-0.8, 0.8) + (dir > 0 ? Math.PI : 0); FX.add({ type: 'spark', x: hx, y: sy, vx: -Math.cos(a) * rand(200, 600), vy: Math.sin(a) * rand(200, 600), life: rand(0.1, 0.22), size: rand(1.5, 3), color: '#ffffff', drag: 0.02 }); }
+    if (def.guard <= 0) {
+      def.guard = 0; def.guardIdle = -0.6; def.state = 'hurt'; def.stun = GUARD.breakStun; def.t = 0; def.vx = dir * 220;
+      FX.add({ type: 'ring', x: hx, y: sy, life: 0.45, size: 20, r1: 160, w: 10, color: '#ff5a3a' });
+      FX.add({ type: 'text', x: def.x, y: sy - 80, text: 'GUARD BREAK!', size: 44, font: BRUSH, lw: 7, pop: 8, rise: 20, color: '#ff8a5a', life: 0.9 });
+      this.hitstop = Math.max(this.hitstop, 0.14); this.shake = Math.max(this.shake, 12);
+      Sound.play('guardBreak');
+      return true;
+    }
+    FX.add({ type: 'ring', x: hx, y: sy, life: 0.18, size: 10, r1: 70, w: 6, color: def.E.light });
+    def.bstun = Math.min(0.32, 0.1 + (h.stun || 0.3) * 0.35); def.vx = dir * Math.min(420, 90 + (h.kb || 0) * 0.45);
+    this.hitstop = Math.max(this.hitstop, h.heavy ? 0.06 : 0.035); this.shake = Math.max(this.shake, h.heavy ? 5 : 2);
+    Sound.play('block');
     return true;
   },
   spawnProj(f) {
@@ -1571,7 +1670,7 @@ const Battle = {
       this.combo.t -= dt;
       // a combo ends when its timer runs out or the opponent recovers
       const E1 = this.active(1);
-      if (this.combo.t <= 0 || (this.combo.t < 1.4 && E1 && (E1.state === 'idle' || E1.state === 'walk' || E1.state === 'action'))) this.resetCombo();
+      if (this.combo.t <= 0 || (this.combo.t < 1.4 && E1 && (E1.state === 'idle' || E1.state === 'walk' || E1.state === 'action' || E1.state === 'guard'))) this.resetCombo();
     }
     if (this.phase === 'play') {
       for (let t = 0; t < 2; t++) {
@@ -1688,7 +1787,27 @@ const Battle = {
       const [b, tip] = weaponPoints(sk, f.L); f.trail.push({ a: b, b: tip, life: 0.14 }); if (f.trail.length > 10) f.trail.shift();
     }
     this.drawTrail(c, f);
+    this.drawGuard(c, f);
     if (f.inv > 0 && f.state === 'idle' && Math.floor(f.inv * 20) % 2) { c.save(); c.globalAlpha = 0.25; c.globalCompositeOperation = 'lighter'; renderFighter(c, f, { noFlash: true }); c.restore(); }
+  },
+  // Guard shield in front of a guarding fighter, and a small guard meter under anyone whose guard is not full.
+  drawGuard(c, f) {
+    if (f.state === 'guard') {
+      const k = f.guard / 100, cx = f.x + f.facing * 26, cy = GROUND - f.y - 112, base = f.facing > 0 ? 0 : Math.PI;
+      const parry = f.guardT <= GUARD.parry && f.bstun <= 0;
+      c.save(); c.globalCompositeOperation = 'lighter';
+      c.lineCap = 'round';
+      c.strokeStyle = rgba(parry ? '#ffffff' : f.E.light, 0.25 + 0.35 * k); c.lineWidth = 16;
+      c.beginPath(); c.arc(cx, cy, 70, base - 1.05, base + 1.05); c.stroke();
+      c.strokeStyle = rgba(f.E.main, 0.5 + 0.4 * k); c.lineWidth = 5;
+      c.beginPath(); c.arc(cx, cy, 70, base - 1.05, base + 1.05); c.stroke();
+      c.restore();
+    }
+    if (f.guard < 100 && f.state !== 'ko' && this.phase !== 'end') {
+      const w = 64, x = f.x - w / 2, y = GROUND + 16, k = f.guard / 100;
+      c.fillStyle = 'rgba(10,8,16,0.7)'; c.fillRect(x - 2, y - 2, w + 4, 8);
+      c.fillStyle = k < 0.3 ? '#ff5a3a' : '#e8f4ff'; c.fillRect(x, y, w * k, 4);
+    }
   },
   draw(c) {
     const sx = this.shake ? rand(-this.shake, this.shake) : 0, sy = this.shake ? rand(-this.shake, this.shake) * 0.6 : 0;
@@ -1867,7 +1986,7 @@ const Battle = {
     const kx = bx + Touch.mx * R * (active ? 0.7 : 0), ky = by + Touch.my * R * (active ? 0.7 : 0);
     c.beginPath(); c.arc(kx, ky, 34, 0, TAU); c.fillStyle = 'rgba(70,70,80,0.55)'; c.fill(); c.lineWidth = 4; c.strokeStyle = 'rgba(255,255,255,0.7)'; c.stroke();
     c.beginPath(); c.arc(kx, ky, 26, 0, TAU); c.fillStyle = '#ffffff'; c.fill();
-    if (!isTouch) text(c, 'A / D  move   W  jump', bx, by + R + 16, 16, 'rgba(255,255,255,0.75)', { lw: 3 });
+    if (!isTouch) text(c, 'A / D  move   W  jump   S  guard', bx, by + R + 16, 16, 'rgba(255,255,255,0.75)', { lw: 3 });
     // attack
     const A = CTRL.atk, pressed = Touch.atkId !== null || Keys.down.KeyJ;
     c.beginPath(); c.arc(A.x, A.y, A.r, 0, TAU); c.fillStyle = pressed ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.14)'; c.fill(); c.lineWidth = 5; c.strokeStyle = 'rgba(255,255,255,0.7)'; c.stroke();
@@ -1968,6 +2087,7 @@ const Battle = {
       ['METEOR DROP', `in the air: ${atk} ${atk} ${atk}`],
       ['GALE SLASH', `${dsh} then ${atk}`],
       ['SKILL CANCEL', 'any hit into a skill'],
+      ['PARRY', isTouch ? 'stick down just before a hit' : 'S just before a hit'],
     ];
     rows.forEach(([n, how], i) => {
       text(c, n, x, y + 32 + i * 32, 20, '#ffffff', { align: 'left', lw: 3 });
@@ -2123,8 +2243,8 @@ const Lobby = {
       if (!isTouch) text(c, 'O', x0 + 320, y, 22, '#ffe36b', { lw: 3 });
     });
     const help = isTouch
-      ? 'Stick: move (push up to jump)  ·  Fist: attack (hold to combo)  ·  Runner: dash  ·  Star button: ultimate  ·  Tap a small portrait to tag in'
-      : 'Move A/D  ·  Jump W  ·  Attack J (hold to combo)  ·  Skills K L U I  ·  Dash Shift  ·  Ultimate O  ·  Tag in Q/E  ·  Pause P';
+      ? 'Stick: move (up to jump, down to guard)  ·  Fist: attack (hold to combo)  ·  Runner: dash  ·  Star button: ultimate  ·  Tap a small portrait to tag in'
+      : 'Move A/D  ·  Jump W  ·  Guard S  ·  Attack J (hold to combo)  ·  Skills K L U I  ·  Dash Shift  ·  Ultimate O  ·  Tag in Q/E  ·  Pause P';
     text(c, help, W / 2, 534, 18, 'rgba(255,255,255,0.85)', { lw: 3 });
     const combos = isTouch
       ? 'COMBOS  Fist x3  ·  Fist x2 + toward = Lunge  ·  Fist x2 + away = Launcher, then up to chase  ·  Fist x3 in air = Meteor Drop  ·  Runner + Fist'
