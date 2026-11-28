@@ -6,7 +6,14 @@ Open `index.html` in a browser, or serve the folder (`npx serve .` or `python3 -
 
 ## What's in it
 
-- **Lobby**: an amber dojo with your three heroes on numbered rings. Click a hero to make them lead. You can also see win and best-combo counts, switch foe difficulty, turn sound on or off, and open a squad sheet listing every skill.
+- **Screens from the Figma design** (laid out on its 874 x 402 phone-landscape frames; side-by-side comparisons are in `docs/screens/`):
+  - **Loading / title**: the roster on a night savanna with TAP TO PLAY.
+  - **Lobby**: your three heroes on rings (click one to make them lead), gems and coins, settings, Daily Quest, Shop, Special Offer, Remove Ads, Heroes, Roadmap and Start.
+  - **Heroes**: pick heroes for team slots 1 to 3, filter by region, see Damage, HP, Speed and Breath, buy locked heroes and upgrade levels with coins.
+  - **Shop**: Packs (heroes), Gems, Coins and Chests.
+  - **Story roadmap**: 7 chapters of 15 levels with bosses every fifth level; clearing a chapter unlocks the next.
+  - **Pause**: rename yourself and the fighters on screen, Resume, Quit and Help.
+  - **Economy is local mock state**: coins and gems live in `localStorage`. Gem packs, the special offer and Remove Ads are demo purchases that never take payment.
 - **Battle**: a night pond arena with water reflections, fireflies and mist. Two teams of three fight with tag-ins. Resting fighters slowly recover health, and the match ends when one whole team is knocked out.
 - **Combat**: a branching basic chain, an air chain, dash with invulnerability frames, four skills per fighter (rush, projectile, launcher, area burst, sky strikes) and an energy ultimate with a cinematic freeze, zoom and name banner.
 - **Hit feel**: hitstop, camera punch-in, screen shake, impact bursts, slash flashes, ink splatter, comic hit words, squash on the victim, a red vignette when you take a heavy hit, and layered hit sounds with a per-element layer and a little reverb.
@@ -51,4 +58,6 @@ Everything lives in `game.js`, in this order:
 - the FX system
 - `Fighter`, `AI` and input
 - background painters
-- `Battle`, `Lobby` and the main loop
+- `Battle`
+- roster, economy, daily quests and the menu screens (`Title`, `Shop`, `Heroes`, `Roadmap`, `Lobby`)
+- the main loop
