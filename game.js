@@ -39,16 +39,30 @@ function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { co
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 const view = { s: 1, x: 0, y: 0, dpr: 1, cw: 1, ch: 1 };
+// Phone notches and home bars: read the CSS safe-area insets from a hidden probe and keep the game inside them.
+// Testing hook: ?safe=L,R,B fakes insets in CSS px.
+const safeProbe = document.createElement('div');
+safeProbe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+document.body.appendChild(safeProbe);
+function safeInsets() {
+  const fake = /[?&]safe=([\d.]+),([\d.]+),([\d.]+)/.exec(location.search);
+  if (fake) return { l: +fake[1], r: +fake[2], t: 0, b: +fake[3] };
+  const cs = getComputedStyle(safeProbe), n = (v) => parseFloat(v) || 0;
+  return { l: n(cs.paddingLeft), r: n(cs.paddingRight), t: n(cs.paddingTop), b: n(cs.paddingBottom) };
+}
 function resize() {
   const r = canvas.getBoundingClientRect();
   view.cw = Math.max(1, r.width); view.ch = Math.max(1, r.height);
   view.dpr = Math.min(window.devicePixelRatio || 1, Quality.low ? 1 : 2);
   canvas.width = Math.round(view.cw * view.dpr);
   canvas.height = Math.round(view.ch * view.dpr);
-  view.s = Math.min(view.cw / W, view.ch / H);
-  view.x = (view.cw - W * view.s) / 2;
-  view.y = (view.ch - H * view.s) / 2;
+  // fit the 1280x600 stage into the safe rect, centred; the notch and home-bar strips stay dark
+  const ins = safeInsets(), sw = Math.max(1, view.cw - ins.l - ins.r), sh = Math.max(1, view.ch - ins.t - ins.b);
+  view.s = Math.min(sw / W, sh / H);
+  view.x = ins.l + (sw - W * view.s) / 2;
+  view.y = ins.t + (sh - H * view.s) / 2;
 }
+window.addEventListener('orientationchange', () => setTimeout(resize, 120));
 window.addEventListener('resize', resize);
 function toWorld(cx, cy) {
   const r = canvas.getBoundingClientRect();
@@ -1249,11 +1263,11 @@ class AI {
 
 // ============================================================== input
 const Keys = { down: {}, pressed: {} };
-const Touch = { stickId: null, bx: 0, by: 0, mx: 0, my: 0, jumpArmed: true, jump: false, atkId: null, atkTap: false, skill: [false, false, false, false], dash: false, ult: false, swap: -1 };
+const Touch = { guardId: null, stickId: null, bx: 0, by: 0, mx: 0, my: 0, jumpArmed: true, jump: false, atkId: null, atkTap: false, skill: [false, false, false, false], dash: false, ult: false, swap: -1 };
 // touch controls, positioned from the Figma Game_play frame (874 x 402 units)
 const CTRL = (() => {
   const k = W / 874, oy = (H - 402 * k) / 2, m = ([x, y, r]) => ({ x: x * k, y: y * k + oy, r: r * k });
-  return { stick: m([70, 336, 42]), atk: m([800, 348, 36]), dash: m([663, 362, 22]), ult: m([66, 236, 26]),
+  return { stick: m([70, 336, 42]), atk: m([800, 348, 36]), dash: m([663, 362, 22]), guard: m([663, 300, 22]), ult: m([66, 236, 26]),
     s: [m([722, 302, 22]), m([765, 264, 22]), m([822, 270, 22]), m([720, 362, 22])] };
 })();
 window.addEventListener('keydown', (e) => {
@@ -1271,7 +1285,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyT' && Game.scene === 'lobby' && !Lobby.modal) Lobby.start('training');
 });
 window.addEventListener('keyup', (e) => { Keys.down[e.code] = false; });
-function releaseAll() { Keys.down = {}; Touch.stickId = null; Touch.mx = 0; Touch.my = 0; Touch.atkId = null; }
+function releaseAll() { Keys.down = {}; Touch.stickId = null; Touch.mx = 0; Touch.my = 0; Touch.atkId = null; Touch.guardId = null; }
 window.addEventListener('blur', releaseAll);
 // Short input buffer so a press during hitstun or recovery still comes out.
 const Buf = { atk: 0, jump: 0, dash: 0, ult: 0, skill: [0, 0, 0, 0], clear() { this.atk = this.jump = this.dash = this.ult = 0; this.skill = [0, 0, 0, 0]; } };
@@ -1282,7 +1296,7 @@ function readPlayerInput(dt) {
   const inp = {
     mx, jump: !!(p.KeyW || p.ArrowUp || p.Space || Touch.jump),
     atk: !!(k.KeyJ || p.KeyJ || Touch.atkId !== null || Touch.atkTap),
-    guard: !!(k.KeyS || k.ArrowDown || (Touch.stickId !== null && Touch.my > 0.5)),
+    guard: !!(k.KeyS || k.ArrowDown || Touch.guardId !== null || (Touch.stickId !== null && Touch.my > 0.5)),
     skill: [p.KeyK || Touch.skill[0], p.KeyL || Touch.skill[1], p.KeyU || Touch.skill[2], p.KeyI || Touch.skill[3]].map(Boolean),
     dash: !!(p.ShiftLeft || p.ShiftRight || Touch.dash), ult: !!(p.KeyO || Touch.ult),
     swap: p.KeyQ ? 0 : p.KeyE ? 1 : Touch.swap,
@@ -1312,6 +1326,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (near(CTRL.atk)) { Touch.atkId = e.pointerId; Touch.atkTap = true; return; }
   for (let i = 0; i < 4; i++) if (near(CTRL.s[i], 1.3)) { Touch.skill[i] = true; return; }
   if (near(CTRL.dash, 1.3)) { Touch.dash = true; return; }
+  if (near(CTRL.guard, 1.3)) { Touch.guardId = e.pointerId; return; }
   if (near(CTRL.ult, 1.15)) { Touch.ult = true; return; }
   if (p.x < W * 0.5 && p.y > 200) {
     Touch.stickId = e.pointerId; Touch.bx = clamp(p.x, 90, 420); Touch.by = clamp(p.y, 330, 520); Touch.mx = 0; Touch.my = 0; Touch.jumpArmed = true;
@@ -1328,6 +1343,7 @@ canvas.addEventListener('pointermove', (e) => { if (e.pointerId === Touch.stickI
 function pointerEnd(e) {
   if (e.pointerId === Touch.stickId) { Touch.stickId = null; Touch.mx = 0; Touch.my = 0; }
   if (e.pointerId === Touch.atkId) Touch.atkId = null;
+  if (e.pointerId === Touch.guardId) Touch.guardId = null;
 }
 canvas.addEventListener('pointerup', pointerEnd);
 canvas.addEventListener('pointercancel', pointerEnd);
@@ -1434,6 +1450,13 @@ function brushBand(c, x, y, w, h, color, seed) {
   c.closePath(); c.fillStyle = color; c.fill();
   c.strokeStyle = rgba('#000000', 0.25); c.lineWidth = 1.5;
   for (let i = 0; i < 6; i++) { const yy = y + h * (0.2 + R() * 0.6); c.beginPath(); c.moveTo(x + R() * w * 0.2, yy); c.lineTo(x + w * (0.6 + R() * 0.4), yy + (R() - 0.5) * 4); c.stroke(); }
+}
+function shieldIcon(c, x, y, r) {
+  c.beginPath(); c.moveTo(x, y - r); c.quadraticCurveTo(x + r * 0.9, y - r * 0.75, x + r * 0.85, y - r * 0.55);
+  c.quadraticCurveTo(x + r * 0.85, y + r * 0.45, x, y + r); c.quadraticCurveTo(x - r * 0.85, y + r * 0.45, x - r * 0.85, y - r * 0.55);
+  c.quadraticCurveTo(x - r * 0.9, y - r * 0.75, x, y - r); c.closePath();
+  c.fillStyle = '#ffffff'; c.fill(); c.lineWidth = 2.5; c.strokeStyle = INK; c.stroke();
+  c.beginPath(); c.moveTo(x, y - r * 0.7); c.lineTo(x, y + r * 0.7); c.lineWidth = 2; c.stroke();
 }
 function stickIcon(c, x, y, s, mode, col = INK) {
   c.save(); c.translate(x, y); c.scale(s, s); c.strokeStyle = col; c.fillStyle = col; c.lineCap = 'round'; c.lineJoin = 'round'; c.lineWidth = 5;
@@ -2132,11 +2155,27 @@ const Battle = {
       c.restore();
     }
   },
+  // How opaque a control should be: it fades when a fighter (as seen through the camera) is behind it.
+  ctrlAlpha(ctl, pad = 0) {
+    const z = this.cam.z, sx = (x) => (x - this.cam.x) * z + W / 2, sy = (y) => (y - this.cam.y) * z + H / 2;
+    let hidden = false;
+    for (let t = 0; t < 2 && !hidden; t++) {
+      const f = this.active(t);
+      if (!f.onField) continue;
+      const x0 = sx(f.x - 50), x1 = sx(f.x + 50), y0 = sy(GROUND - f.y - 240), y1 = sy(GROUND - f.y + 8), r = ctl.r + pad;
+      const nx = clamp(ctl.x, x0, x1), ny = clamp(ctl.y, y0, y1);
+      hidden = Math.hypot(ctl.x - nx, ctl.y - ny) < r;
+    }
+    const target = hidden ? 0.32 : 1;
+    ctl.alpha = ctl.alpha === undefined ? target : lerp(ctl.alpha, target, 0.25);
+    return ctl.alpha;
+  },
   drawControls(c) {
     const P = this.active(0);
     c.save();
     // joystick
     const active = Touch.stickId !== null, bx = active ? Touch.bx : CTRL.stick.x, by = active ? Touch.by : CTRL.stick.y, R = CTRL.stick.r;
+    c.globalAlpha = active ? 1 : this.ctrlAlpha(CTRL.stick);
     c.beginPath(); c.arc(bx, by, R, 0, TAU); c.fillStyle = 'rgba(255,255,255,0.08)'; c.fill(); c.lineWidth = 3; c.strokeStyle = 'rgba(255,255,255,0.45)'; c.stroke();
     const kx = bx + Touch.mx * R * (active ? 0.7 : 0), ky = by + Touch.my * R * (active ? 0.7 : 0);
     c.beginPath(); c.arc(kx, ky, R * 0.44, 0, TAU); c.fillStyle = 'rgba(70,70,80,0.55)'; c.fill(); c.lineWidth = 4; c.strokeStyle = 'rgba(255,255,255,0.7)'; c.stroke();
@@ -2144,6 +2183,7 @@ const Battle = {
     if (!isTouch) text(c, 'A / D  move   W  jump   S  guard', bx, by + R + 16, 16, 'rgba(255,255,255,0.75)', { lw: 3 });
     // attack
     const A = CTRL.atk, pressed = Touch.atkId !== null || Keys.down.KeyJ;
+    c.globalAlpha = pressed ? 1 : this.ctrlAlpha(A);
     c.beginPath(); c.arc(A.x, A.y, A.r, 0, TAU); c.fillStyle = pressed ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.14)'; c.fill(); c.lineWidth = 5; c.strokeStyle = 'rgba(255,255,255,0.7)'; c.stroke();
     fistIcon(c, A.x, A.y + 2, A.r / 54);
     if (!isTouch) text(c, 'J', A.x + A.r * 0.75, A.y + A.r * 0.75, 22, '#ffe36b');
@@ -2151,13 +2191,20 @@ const Battle = {
     const keys = ['K', 'L', 'U', 'I'];
     for (let i = 0; i < 4; i++) {
       const s = CTRL.s[i], type = P.def.skills[i][0], cd = Math.max(0, P.cd[i]);
+      c.globalAlpha = this.ctrlAlpha(s);
       this.skillButton(c, s.x, s.y, s.r, P.E, () => skillGlyph(c, type, s.x, s.y, s.r * 0.9), cd, P.cdMax[i], isTouch ? null : keys[i]);
     }
     // dash
     const D = CTRL.dash;
+    c.globalAlpha = this.ctrlAlpha(D);
     this.skillButton(c, D.x, D.y, D.r, { light: '#fff6c4', main: '#ffcc33', dark: '#d07a00' }, () => stickIcon(c, D.x, D.y + 2, D.r / 40, 'run'), Math.max(0, P.dashCd), 0.85, isTouch ? null : 'SHIFT');
+    // guard (hold)
+    const G = CTRL.guard, guarding = Touch.guardId !== null || P.state === 'guard';
+    c.globalAlpha = guarding ? 1 : this.ctrlAlpha(G);
+    this.skillButton(c, G.x, G.y, G.r, guarding ? { light: '#ffffff', main: '#cfe6ff', dark: '#5a7fae' } : { light: '#e8f1ff', main: '#8fb2dc', dark: '#34507a' }, () => shieldIcon(c, G.x, G.y, G.r * 0.62), 0, 1, isTouch ? null : 'S');
     // ultimate
     const U = CTRL.ult, ready = P.energy >= 100;
+    c.globalAlpha = this.ctrlAlpha(U, 8);
     c.save();
     if (ready) { c.globalCompositeOperation = 'lighter'; c.fillStyle = rgba(P.E.main, 0.35 + 0.25 * Math.sin(this.time * 8)); c.beginPath(); c.arc(U.x, U.y, U.r + 16, 0, TAU); c.fill(); c.globalCompositeOperation = 'source-over'; }
     c.beginPath(); for (let i = 0; i < 18; i++) { const a = (i / 18) * TAU - Math.PI / 2, rr = i % 2 ? U.r * 0.95 : U.r * 1.3; c.lineTo(U.x + Math.cos(a) * rr, U.y + Math.sin(a) * rr); } c.closePath();
@@ -2268,7 +2315,7 @@ const Battle = {
     t(`Ultimate: ${P.def.ult}`, 186, 318, { weight: 600 });
     const atk = isTouch ? 'Fist' : 'J', fw = isTouch ? 'stick toward' : 'toward', bw = isTouch ? 'stick away' : 'away', jmp = isTouch ? 'stick up' : 'W', dsh = isTouch ? 'Runner' : 'Shift';
     t('COMBOS', 444, 66, { size: 12, weight: 700 });
-    [['Triple Cut', `${atk} ${atk} ${atk}`], ['Piercing Lunge', `${atk} ${atk}, ${fw} + ${atk}`], ['Rising Slash', `${atk} ${atk}, ${bw} + ${atk}`], ['Sky Rave', `Rising Slash, ${jmp}, ${atk} x3`], ['Meteor Drop', `in the air: ${atk} x3`], ['Gale Slash', `${dsh} then ${atk}`], ['Skill Cancel', 'any hit into a skill'], ['Parry', isTouch ? 'stick down just before a hit' : 'S just before a hit']]
+    [['Triple Cut', `${atk} ${atk} ${atk}`], ['Piercing Lunge', `${atk} ${atk}, ${fw} + ${atk}`], ['Rising Slash', `${atk} ${atk}, ${bw} + ${atk}`], ['Sky Rave', `Rising Slash, ${jmp}, ${atk} x3`], ['Meteor Drop', `in the air: ${atk} x3`], ['Gale Slash', `${dsh} then ${atk}`], ['Skill Cancel', 'any hit into a skill'], ['Parry', isTouch ? 'shield (or stick down) just before a hit' : 'S just before a hit']]
       .forEach(([a, b], k) => { t(a, 444, 86 + k * 28); t(b, 444, 99 + k * 28, { weight: 500, color: '#6a4a2a' }); });
     fButton(c, 312, 342, 251, 42, 'BACK', 'orange', () => { this.help = false; Sound.play('ui'); });
   },

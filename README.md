@@ -45,7 +45,7 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
 | Action | Keyboard | Touch |
 | --- | --- | --- |
 | Move / jump | A D / W (or arrows, Space) | Left stick (push up to jump) |
-| Guard (tap just before a hit to parry) | S (or Down) | Pull the stick down |
+| Guard (tap just before a hit to parry) | S (or Down) | Hold the shield button, or pull the stick down |
 | Attack (hold to combo) | J | Fist button |
 | Skills 1–4 | K L U I | Four element buttons |
 | Dash | Shift | Runner button |
