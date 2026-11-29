@@ -918,7 +918,10 @@ function drawFX(c, layer) {
         for (let i = 0; i < 16; i++) { const ang = (i / 16) * TAU, rr = i % 2 ? r * 0.22 : r * (i % 4 ? 0.7 : 1); c.lineTo(Math.cos(ang) * rr, Math.sin(ang) * rr); }
         c.closePath(); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.arc(0, 0, r * 0.2, 0, TAU); c.fill(); c.restore(); break;
       }
-      case 'ghost': c.globalCompositeOperation = 'lighter'; drawBody(c, p.f, p.sk, { alpha: 0.38 * a, noFlash: true }); break;
+      case 'ghost': { // dash afterimage; image-sprite fighters have no rig colours, so draw their picture instead
+        c.globalCompositeOperation = 'lighter'; const o = { alpha: 0.38 * a, noFlash: true };
+        if (p.f.def && p.f.def.sprite) drawSprite(c, p.f, p.sk, p.pose, o); else drawBody(c, p.f, p.sk, o); break;
+      }
       case 'tele': {
         c.globalCompositeOperation = 'lighter'; c.globalAlpha = Math.min(1, k * 4) * (0.5 + 0.5 * Math.sin(p.t * 30));
         c.strokeStyle = p.color; c.lineWidth = 3; c.beginPath(); c.ellipse(p.x, p.y, 55, 12, 0, 0, TAU); c.stroke();
@@ -1065,9 +1068,9 @@ class Fighter {
     this.ghostT -= dt;
     if (this.ghostT > 0) return;
     this.ghostT = rate;
-    const proxy = { L: this.L, E: this.E, state: 'idle', y: this.y, t: 0, facing: this.facing, anim: this.anim, sway: this.sway, hitFlash: 0, fade: 1 };
-    const sk = skel(this.x, GROUND, this.y, fighterPose(this), this.facing, 1);
-    FX.add({ type: 'ghost', f: proxy, sk, x: 0, y: 0, life: 0.25, layer: 'mid' });
+    const proxy = { def: this.def, L: this.L, E: this.E, state: 'idle', x: this.x, y: this.y, t: 0, facing: this.facing, anim: this.anim, sway: this.sway, squash: 0, hitFlash: 0, fade: 1 };
+    const pose = fighterPose(this), sk = skel(this.x, GROUND, this.y, pose, this.facing, 1);
+    FX.add({ type: 'ghost', f: proxy, sk, pose, x: 0, y: 0, life: 0.25, layer: 'mid' });
   }
   updateAction(dt, inp, opp, B) {
     const a = this.action, A = ACTIONS[a.kind], f = this.facing;
