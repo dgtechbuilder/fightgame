@@ -2,7 +2,7 @@
 
 A sample 2D tag-team fighting game with block-avatar fighters (rounded, long-limbed and nimble) in an ink-brush style. It's plain HTML5 canvas with no build step and no dependencies.
 
-Open `index.html` in a browser, or serve the folder (`npx serve .` or `python3 -m http.server`) and load it on a phone in landscape.
+Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` by `.github/workflows/pages.yml`), or open `index.html` in a browser, or serve the folder (`npx serve .` or `python3 -m http.server`) and load it on a phone in landscape.
 
 ## What's in it
 
@@ -14,7 +14,9 @@ Open `index.html` in a browser, or serve the folder (`npx serve .` or `python3 -
   - **Story roadmap**: 7 chapters of 15 levels with bosses every fifth level; clearing a chapter unlocks the next.
   - **Pause**: rename yourself and the fighters on screen, Resume, Quit and Help.
   - **Economy is local mock state**: coins and gems live in `localStorage`. Gem packs, the special offer and Remove Ads are demo purchases that never take payment.
-- **Battle**: a night pond arena with water reflections, fireflies and mist. Two teams of three fight with tag-ins. Resting fighters slowly recover health, and the match ends when one whole team is knocked out.
+- **Battle**: a night pond arena with water reflections, fireflies and mist. Two teams of three fight with tag-ins. Resting fighters slowly recover health, and the match ends when one whole team is knocked out, or after 180 seconds, when the team with more total health left wins.
+- **Guard**: hold guard to block hits from the front for a little chip damage. Blocking drains a guard meter (shown under the fighter) that refills when you stop; an empty meter is a guard break. Guarding just before a hit is a **parry**: no damage, and a melee attacker is left open.
+- **Training**: no clock and no KOs, a full ultimate meter, health that refills, and a combo damage readout. The dummy can stand, guard or fight back.
 - **Combat**: a branching basic chain, an air chain, dash with invulnerability frames, four skills per fighter (rush, projectile, launcher, area burst, sky strikes) and an energy ultimate with a cinematic freeze, zoom and name banner.
 - **Hit feel**: hitstop, camera punch-in, screen shake, impact bursts, slash flashes, ink splatter, comic hit words, squash on the victim, a red vignette when you take a heavy hit, and layered hit sounds with a per-element layer and a little reverb.
 - **Combos** (named on screen, with ranks from NICE! to LEGENDARY! and a meter bonus):
@@ -34,20 +36,24 @@ Open `index.html` in a browser, or serve the folder (`npx serve .` or `python3 -
   - Heroes: Sora (water, katana), Hana (blossom, war fan), Kenji (thunder, odachi)
   - Demons: Hollowmaw (shadow, claws), Cinder Oni (fire, club), Veil Witch (frost, sickle)
   - Kids: Amani (fire) and Jabari (water), drawn from Dean's illustrations in `assets/fighters/`. They are image sprites animated with lean, bob and tilt rather than the procedural rig. Names, elements and skills are placeholders.
-- **AI** opponent at three difficulty levels. It tags out when low on health and saves its ultimate.
-- Sound effects are synthesised with WebAudio. The only asset files are the two character pictures in `assets/fighters/`. Progress is saved in `localStorage`.
+- **AI** opponent at three difficulty levels. It tags out when low on health, saves its ultimate, blocks (more often on harder levels) and pressures a guarding player with multi-hit skills.
+- **Effects quality**: auto, high or low, in the pause menu. Auto drops to low if a battle runs slowly. Press F (or add `?fps` to the URL) for an FPS meter.
+- Sound effects are synthesised with WebAudio, and the only asset files are the two character pictures in `assets/fighters/`. Progress is saved in `localStorage`.
 
 ## Controls
 
 | Action | Keyboard | Touch |
 | --- | --- | --- |
 | Move / jump | A D / W (or arrows, Space) | Left stick (push up to jump) |
+| Guard (tap just before a hit to parry) | S (or Down) | Pull the stick down |
 | Attack (hold to combo) | J | Fist button |
 | Skills 1–4 | K L U I | Four element buttons |
 | Dash | Shift | Runner button |
 | Ultimate (100 energy) | O | Star button (left) |
 | Tag in a teammate | Q / E | Tap a small portrait |
 | Pause | P / Esc | Diamond at top centre |
+| Training: switch dummy | T | Tap the training panel |
+| FPS meter | F | (add `?fps` to the URL) |
 
 ## Code map
 
