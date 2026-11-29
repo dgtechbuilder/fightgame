@@ -42,7 +42,7 @@ const view = { s: 1, x: 0, y: 0, dpr: 1, cw: 1, ch: 1 };
 function resize() {
   const r = canvas.getBoundingClientRect();
   view.cw = Math.max(1, r.width); view.ch = Math.max(1, r.height);
-  view.dpr = Math.min(window.devicePixelRatio || 1, 2);
+  view.dpr = Math.min(window.devicePixelRatio || 1, Quality.low ? 1 : 2);
   canvas.width = Math.round(view.cw * view.dpr);
   canvas.height = Math.round(view.ch * view.dpr);
   view.s = Math.min(view.cw / W, view.ch / H);
@@ -56,15 +56,37 @@ function toWorld(cx, cy) {
 }
 const FONT = '"Bangers", Impact, "Arial Black", sans-serif';
 const BRUSH = '"Permanent Marker", "Bangers", Impact, sans-serif';
-const isTouch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+// Starts from the primary pointer, then follows whatever the player last used (touchscreen laptops, Bluetooth keyboards).
+let isTouch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 
 // ============================================================== save
 const Save = {
-  data: { wins: 0, best: 0, diff: 1, sound: true, order: [0, 1, 2] },
+  data: { wins: 0, best: 0, diff: 1, sound: true, order: [0, 1, 2], quality: 'auto' },
   load() { try { const s = JSON.parse(localStorage.getItem('inkblade-save') || 'null'); if (s) Object.assign(this.data, s); } catch (e) { /* storage unavailable */ } },
   store() { try { localStorage.setItem('inkblade-save', JSON.stringify(this.data)); } catch (e) { /* storage unavailable */ } },
 };
 Save.load();
+
+// ============================================================== quality / performance
+// 'auto' starts on high and drops to low if the battle runs slowly; 'high' and 'low' are fixed.
+// Low: 1x pixel ratio, no water reflections, no afterimages, fewer particles, no hit-flash filter.
+const Quality = {
+  low: Save.data.quality === 'low', ema: 16.7, slowFor: 0, notice: 0, showFps: /[?&]fps\b/.test(location.search), fps: 60, fpsAcc: 0, fpsN: 0,
+  set(mode) { Save.data.quality = mode; Save.store(); this.low = mode === 'low'; this.slowFor = 0; resize(); },
+  cycle() { const m = ['auto', 'high', 'low']; this.set(m[(m.indexOf(Save.data.quality) + 1) % m.length]); },
+  label() { return Save.data.quality.toUpperCase() + (Save.data.quality === 'auto' ? (this.low ? ' (LOW)' : ' (HIGH)') : ''); },
+  // called every frame with the real frame interval in ms
+  sample(ms, inBattle) {
+    if (ms > 100) return; // tab switch or hitch; not a sign of a slow device
+    this.ema += (ms - this.ema) * 0.05;
+    this.fpsAcc += ms; this.fpsN++;
+    if (this.fpsAcc >= 500) { this.fps = Math.round(1000 * this.fpsN / this.fpsAcc); this.fpsAcc = 0; this.fpsN = 0; }
+    if (this.notice > 0) this.notice -= ms / 1000;
+    if (Save.data.quality !== 'auto' || this.low || !inBattle) { this.slowFor = 0; return; }
+    this.slowFor = this.ema > 26 ? this.slowFor + ms / 1000 : 0;  // under ~38 fps for 2.5 s straight
+    if (this.slowFor > 2.5) { this.low = true; this.notice = 3; resize(); }
+  },
+};
 
 // ============================================================== audio (synthesised)
 const Sound = {
@@ -157,6 +179,9 @@ const Sound = {
         case 'zap': this.hiss(0.2, 0.3, 'highpass', 2000, 6000); this.tone('square', 800, 100, 0.15, 0.05); break;
         case 'boom': this.send = 0.4; this.tone('sine', 90, 30, 0.5, 0.8); this.hiss(0.45, 0.45, 'lowpass', 1500, 100); break;
         case 'dash': this.hiss(0.15, 0.2, 'bandpass', 1200, 4000, 1); break;
+        case 'block': this.tone('triangle', 1250, 900, 0.06, 0.12); this.hiss(0.05, 0.22, 'bandpass', 3800, 2200, 4); this.tone('sine', 180, 90, 0.08, 0.25); break;
+        case 'parry': this.send = 0.5; this.tone('triangle', 1760, 1760, 0.35, 0.12); this.tone('triangle', 2637, 2637, 0.3, 0.07, 0.02); this.hiss(0.08, 0.3, 'highpass', 6000, 3000, 1); break;
+        case 'guardBreak': this.send = 0.4; this.tone('square', 620, 120, 0.3, 0.12); this.hiss(0.3, 0.45, 'bandpass', 2400, 300, 1.4); this.tone('sine', 140, 40, 0.35, 0.6); break;
         case 'jump': this.tone('sine', 300, 520, 0.09, 0.08); break;
         case 'ult': this.send = 0.4; [220, 277, 330, 440].forEach((f, i) => this.tone('sawtooth', f, f * 1.5, 0.9, 0.045, i * 0.03)); this.hiss(1, 0.22, 'bandpass', 300, 5000, 1); break;
         case 'ko': this.send = 0.5; this.tone('sawtooth', 400, 60, 0.8, 0.1); this.tone('sine', 120, 30, 0.8, 0.5); this.hiss(0.6, 0.3, 'lowpass', 2000, 80); break;
@@ -215,6 +240,8 @@ const DEMONS = [
     skills: [['rush', 'Drift'], ['wave', 'Frost Needle'], ['rain', 'Icefall'], ['burst', 'Whiteout']], ult: 'Eternal Winter' },
 ];
 const DIFFS = ['EASY', 'NORMAL', 'HARD'];
+const MATCH_TIME = 180; // seconds; at time-out the team with more total health left wins
+const DUMMY_MODES = ['STAND', 'GUARD', 'FIGHT'];
 
 // ============================================================== poses
 // Angles in radians: 0 = pointing straight down, positive = rotating toward facing direction.
@@ -247,6 +274,7 @@ const POSES = {
   victory: P(0.0, [2.9, 3.1], [-0.3, 0.3], [0.25, 0], [-0.25, 0], 3.1),
   down: P(0.0, [0.4, 0.6], [-0.4, -0.2], [0.15, 0.05], [-0.15, 0], 1.0),
   crouch: P(0.3, [0.8, 1.6], [-0.4, 0.4], [1.1, -0.2], [-0.6, 0.4], 2.0),
+  guard: P(-0.08, [1.25, 2.65], [0.95, 2.35], [0.55, -0.05], [-0.5, 0.15], 2.85, { head: 0.12 }),
 };
 function lerpPose(a, b, k) {
   const L2 = (p, q) => [lerp(p[0], q[0], k), lerp(p[1], q[1], k)];
@@ -677,6 +705,7 @@ function fighterPose(f) {
     case 'walk': return walkPose(f.walkP);
     case 'air': return f.vy > 0 ? POSES.air : lerpPose(POSES.air, POSES.fall, clamp(-f.vy / 600, 0, 1));
     case 'hurt': case 'launched': return POSES.hurt;
+    case 'guard': return f.bstun > 0 ? lerpPose(POSES.guard, POSES.hurt, 0.25) : POSES.guard;
     case 'down': case 'ko': return POSES.down;
     case 'victory': return lerpPose(idle, POSES.victory, clamp(f.t / 0.3, 0, 1));
     case 'action': {
@@ -698,7 +727,7 @@ function drawBody(c, f, sk, o = {}) {
   else if (f.state === 'launched' || f.state === 'ko') rot = -clamp(f.t * 3, 0, 1) * 0.9 * f.facing;
   if (f.squash > 0) { const q = f.squash * 0.16, fy = gy - f.y; c.translate(f.x, fy); c.scale(1 + q, 1 - q); c.translate(-f.x, -fy); }
   if (rot) { c.translate(sk.hip[0], lying ? gy - f.y - 13 * S : sk.hip[1]); c.rotate(rot); c.translate(-sk.hip[0], -sk.hip[1]); }
-  if (f.hitFlash > 0 && !o.noFlash) c.filter = 'brightness(2.4) saturate(0.3)';
+  if (f.hitFlash > 0 && !o.noFlash && !Quality.low) c.filter = 'brightness(2.4) saturate(0.3)';
   const glow = f.state === 'action' && f.action && ['ult', 'rush', 'rise', 'thrust', 'launch', 'slam', 'atk3'].includes(f.action.kind);
   const mood = ['hurt', 'launched', 'down', 'ko'].includes(f.state) ? 'hurt' : f.state === 'action' ? 'fight' : '';
   drawHead(c, L, sk.head[0], sk.head[1], DIM.hr * S, sk.facing, sk.ht, f.anim, f.sway, 'back', f.E, mood);
@@ -721,7 +750,13 @@ function renderFighter(c, f, o = {}) {
 // ============================================================== FX
 const FX = {
   list: [],
-  add(p) { p.t = 0; if (p.vx === undefined) { p.vx = 0; p.vy = 0; } this.list.push(p); return p; },
+  cap: 600, // particles beyond this are dropped (text, rings and big effects always get in)
+  minor: { dot: 1, spark: 1, ink: 1, smoke: 1, petal: 1, bubble: 1, shard: 1, streak: 1 },
+  add(p) {
+    p.t = 0; if (p.vx === undefined) { p.vx = 0; p.vy = 0; }
+    if (this.minor[p.type] && this.list.length >= (Quality.low ? this.cap / 2 : this.cap)) return p;
+    this.list.push(p); return p;
+  },
   clear() { this.list.length = 0; },
   update(dt) {
     const L = this.list;
@@ -739,6 +774,7 @@ const FX = {
 };
 function emit(el, x, y, n, spd, opt) {
   const E = ELEMENTS[el];
+  if (Quality.low) n = Math.ceil(n / 2);
   for (let i = 0; i < n; i++) {
     const a = rand(0, TAU), s = rand(spd * 0.3, spd);
     const p = { type: 'dot', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(0.3, 0.7), size: rand(2, 4.5), color: pick([E.main, E.light]), drag: 0.15 };
@@ -865,7 +901,9 @@ function drawFX(c, layer) {
 }
 
 // ============================================================== fighter
-function blankInput() { return { mx: 0, jump: false, atk: false, skill: [false, false, false, false], dash: false, ult: false, swap: -1 }; }
+function blankInput() { return { mx: 0, jump: false, atk: false, guard: false, skill: [false, false, false, false], dash: false, ult: false, swap: -1 }; }
+// Guard tuning: chip damage taken through a block, guard-meter cost per point of damage, parry window.
+const GUARD = { chip: 0.12, cost: 0.55, ultCost: 1.6, regen: 22, regenDelay: 0.9, parry: 0.14, breakStun: 0.95 };
 class Fighter {
   constructor(def, team) {
     this.def = def; this.team = team; this.L = def.look; this.el = def.el; this.E = ELEMENTS[def.el];
@@ -876,6 +914,7 @@ class Fighter {
     this.stun = 0; this.inv = 0; this.hitFlash = 0; this.onField = false; this.fade = 1; this.sway = 0;
     this.trail = []; this.passThrough = false; this.airAtk = 0; this.ghostT = 0;
     this.squash = 0; this.comboHits = 0; this.bounce = false;
+    this.guard = 100; this.guardT = 0; this.guardIdle = 0; this.bstun = 0;
   }
   hurtbox() { const lying = this.state === 'down' || this.state === 'ko'; return { x0: this.x - 26, x1: this.x + 26, y0: this.y, y1: this.y + (lying ? 50 : 215) }; }
   start(kind, extra) { if (this.team === 0) Buf.clear(); this.action = Object.assign({ kind, t: 0, done: [], flags: {} }, extra || {}); this.state = 'action'; this.t = 0; this.trail.length = 0; }
@@ -914,6 +953,8 @@ class Fighter {
     if (this.hitFlash > 0) this.hitFlash -= dt;
     if (this.fade < 1) this.fade = Math.min(1, this.fade + dt * 3);
     if (this.squash > 0) this.squash = Math.max(0, this.squash - dt * 7);
+    this.guardIdle += dt;
+    if (this.state !== 'guard' && this.guardIdle > GUARD.regenDelay && this.guard < 100) this.guard = Math.min(100, this.guard + GUARD.regen * dt);
     if (this.state === 'idle' || this.state === 'walk') this.comboHits = 0;
     this.passThrough = false;
     const sp = 300 * (this.def.speed || 1);
@@ -922,6 +963,7 @@ class Fighter {
       case 'enter': this.vx = 0; faceOpp(); if (this.t > 0.45) this.state = 'idle'; break;
       case 'idle': case 'walk': {
         faceOpp();
+        if (inp.guard && this.y <= 0) { this.state = 'guard'; this.guardT = 0; this.bstun = 0; this.vx = 0; break; }
         if (this.tryCommands(inp, B)) break;
         if (inp.jump) { if (this.team === 0) Buf.clear(); this.vy = 880; this.state = 'air'; this.airAtk = 0; Sound.play('jump'); dust(this.x, 4); break; }
         const mx = Math.abs(inp.mx) > 0.15 ? inp.mx : 0;
@@ -938,6 +980,14 @@ class Fighter {
         break;
       }
       case 'action': this.updateAction(dt, inp, opp, B); break;
+      case 'guard':
+        // hold to guard; blockstun locks you in briefly, then attack, skill or dash out of it
+        this.guardT += dt; this.vx = approach(this.vx, 0, 1600 * dt);
+        if (this.bstun > 0) { this.bstun -= dt; break; }
+        faceOpp();
+        if (!inp.guard) { this.state = 'idle'; break; }
+        if (inp.atk || inp.dash || inp.ult || inp.skill.some(Boolean)) this.tryCommands(inp, B);
+        break;
       case 'hurt': this.stun -= dt; this.vx = approach(this.vx, 0, 1400 * dt); if (this.stun <= 0) this.state = this.y > 0 ? 'air' : 'idle'; break;
       case 'down': this.vx = approach(this.vx, 0, 1200 * dt); if (this.t > 0.6) { this.state = 'idle'; this.inv = 0.45; } break;
       case 'ko': if (this.y <= 0) this.vx = approach(this.vx, 0, 900 * dt); break;
@@ -978,6 +1028,7 @@ class Fighter {
     for (let i = this.trail.length - 1; i >= 0; i--) { this.trail[i].life -= dt; if (this.trail[i].life <= 0) this.trail.splice(i, 1); }
   }
   ghost(rate, dt) {
+    if (Quality.low) return;
     this.ghostT -= dt;
     if (this.ghostT > 0) return;
     this.ghostT = rate;
@@ -1075,11 +1126,41 @@ class Fighter {
 
 // ============================================================== AI
 class AI {
-  constructor(diff) { this.diff = diff; this.t = 0.6; this.mx = 0; this.hold = 0; this.cdir = 0; this.react = [0.45, 0.27, 0.15][diff]; this.aggr = [0.45, 0.65, 0.85][diff]; }
+  constructor(diff) {
+    this.diff = diff; this.t = 0.6; this.mx = 0; this.hold = 0; this.cdir = 0; this.react = [0.45, 0.27, 0.15][diff]; this.aggr = [0.45, 0.65, 0.85][diff];
+    this.guardHold = 0; this.parryOK = false; this.seenAct = null; this.blockP = [0.12, 0.3, 0.55][diff];
+  }
+  // Decide whether to raise a guard against a new attack or an incoming projectile.
+  guardCheck(dt, f, o, B) {
+    if (this.guardHold > 0) {
+      this.guardHold -= dt;
+      if (this.guardHold <= 0 && this.diff === 2) this.t = 0; // hard foes punish right after blocking
+      // the guard state resets guardT on entry; skipping the parry window unless this block was rolled as a parry
+      if (f.state === 'guard' && !this.parryOK && f.guardT < GUARD.parry) f.guardT = GUARD.parry + 0.01;
+      return this.guardHold > 0;
+    }
+    if (f.state !== 'idle' && f.state !== 'walk') return false;
+    const dist = Math.abs(o.x - f.x);
+    let threat = 0;
+    if (o.state === 'action' && o.action && o.action !== this.seenAct) {
+      this.seenAct = o.action;
+      const A = ACTIONS[o.action.kind];
+      if (A && A.hits && dist < 260) threat = Math.max(0.15, A.dur - o.action.t);
+    }
+    for (const p of B.proj) {
+      if (p.team === f.team || p.aiSeen) continue;
+      const ahead = (f.x - p.x) * Math.sign(p.vx);
+      if (ahead > 0 && ahead < 340) { p.aiSeen = true; threat = Math.max(threat, ahead / Math.abs(p.vx) + 0.15); }
+    }
+    if (!threat || Math.random() >= this.blockP) return false;
+    this.guardHold = threat + rand(0.05, 0.25); this.hold = 0; this.parryOK = this.diff === 2 && Math.random() < 0.2;
+    return true;
+  }
   think(dt, f, o, team, B) {
     const inp = blankInput();
     if (!f || !f.onField || !o || !o.onField) return inp;
     this.t -= dt;
+    if (this.guardCheck(dt, f, o, B)) { inp.guard = true; this.mx = 0; return inp; }
     if (this.hold > 0) { this.hold -= dt; inp.atk = true; } else this.cdir = 0;
     inp.mx = this.mx;
     // mid-combo steering: hold a direction to pick the chain ender, chase launchers
@@ -1102,6 +1183,10 @@ class AI {
     if (o.state === 'action' && dist < 170 && Math.random() < 0.1 * (this.diff + 1)) { inp.dash = true; inp.mx = -dir; this.mx = 0; return inp; }
     if (dist < 150) {
       this.mx = 0;
+      if (o.state === 'guard' && r < 0.45) { // pressure a guard with multi-hit skills to break it
+        let i = idx('burst'); if (i < 0) i = idx('rush');
+        if (i >= 0) { inp.skill[i] = true; return inp; }
+      }
       const q = Math.random();
       if (q < this.aggr * 0.72) {
         this.hold = rand(0.35, 0.9); inp.atk = true;
@@ -1137,15 +1222,19 @@ const CTRL = {
   s: [{ x: 1000, y: 546, r: 42 }, { x: 1010, y: 430, r: 42 }, { x: 1086, y: 342, r: 42 }, { x: 1192, y: 326, r: 42 }],
 };
 window.addEventListener('keydown', (e) => {
-  Sound.init();
+  Sound.init(); isTouch = false;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (!Keys.down[e.code]) Keys.pressed[e.code] = true;
   Keys.down[e.code] = true;
   if ((e.code === 'KeyP' || e.code === 'Escape') && Game.scene === 'battle') Battle.togglePause();
+  if (e.code === 'KeyT' && Game.scene === 'battle' && Battle.training) Battle.cycleDummy();
+  if (e.code === 'KeyF') Quality.showFps = !Quality.showFps;
+  if (e.code === 'KeyT' && Game.scene === 'lobby' && !Lobby.panel) Lobby.start('training');
   if (e.code === 'Enter' && Game.scene === 'lobby' && !Lobby.panel) Lobby.start();
 });
 window.addEventListener('keyup', (e) => { Keys.down[e.code] = false; });
-window.addEventListener('blur', () => { Keys.down = {}; });
+function releaseAll() { Keys.down = {}; Touch.stickId = null; Touch.mx = 0; Touch.my = 0; Touch.atkId = null; }
+window.addEventListener('blur', releaseAll);
 // Short input buffer so a press during hitstun or recovery still comes out.
 const Buf = { jump: 0, dash: 0, ult: 0, skill: [0, 0, 0, 0], clear() { this.jump = this.dash = this.ult = 0; this.skill = [0, 0, 0, 0]; } };
 function readPlayerInput(dt) {
@@ -1155,6 +1244,7 @@ function readPlayerInput(dt) {
   const inp = {
     mx, jump: !!(p.KeyW || p.ArrowUp || p.Space || Touch.jump),
     atk: !!(k.KeyJ || p.KeyJ || Touch.atkId !== null || Touch.atkTap),
+    guard: !!(k.KeyS || k.ArrowDown || (Touch.stickId !== null && Touch.my > 0.5)),
     skill: [p.KeyK || Touch.skill[0], p.KeyL || Touch.skill[1], p.KeyU || Touch.skill[2], p.KeyI || Touch.skill[3]].map(Boolean),
     dash: !!(p.ShiftLeft || p.ShiftRight || Touch.dash), ult: !!(p.KeyO || Touch.ult),
     swap: p.KeyQ ? 0 : p.KeyE ? 1 : Touch.swap,
@@ -1172,6 +1262,7 @@ const UI = { list: [], add(r) { this.list.push(r); }, reset() { this.list = []; 
 
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault(); Sound.init(); canvas.focus();
+  if (e.pointerType === 'touch') isTouch = true; else if (e.pointerType === 'mouse') isTouch = false;
   try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
   const p = toWorld(e.clientX, e.clientY);
   const u = UI.hit(p.x, p.y);
@@ -1201,7 +1292,7 @@ function pointerEnd(e) {
 canvas.addEventListener('pointerup', pointerEnd);
 canvas.addEventListener('pointercancel', pointerEnd);
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-document.addEventListener('visibilitychange', () => { if (document.hidden && Game.scene === 'battle' && !Battle.paused && Battle.phase !== 'end') Battle.togglePause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); if (document.hidden && Game.scene === 'battle' && !Battle.paused && Battle.phase !== 'end') Battle.togglePause(); });
 
 // ============================================================== backgrounds
 const BG = {};
@@ -1349,8 +1440,10 @@ function ringFrame(c, cx, cy, r, color = '#e8b23a', lw = 6) {
 
 // ============================================================== battle
 const Battle = {
-  init(order, diff) {
+  init(order, diff, mode) {
     FX.clear(); Buf.clear();
+    this.mode = mode || this.mode || 'versus'; this.training = this.mode === 'training';
+    this.clock = MATCH_TIME; this.timeBanner = null; this.dummy = this.dummy || 0; this.lastComboDmg = 0;
     const mk = (defs, team) => ({ f: defs.map((d) => new Fighter(d, team)), active: 0, swapCd: 0 });
     this.teams = [mk(order.map((i) => HEROES[i]), 0), mk(shuffle(DEMONS), 1)];
     this.diff = diff; this.dmgMul = [0.75, 1, 1.18][diff];
@@ -1358,7 +1451,7 @@ const Battle = {
     this.proj = []; this.strikes = [];
     this.phase = 'intro'; this.pt = 0; this.time = 0; this.hitstop = 0; this.shake = 0; this.slow = 0; this.flash = 0;
     this.cine = null; this.ultBanner = null; this.koBanner = null; this.cam = { z: 1, x: W / 2, y: H / 2 };
-    this.combo = { n: 0, t: 0, moves: [], rank: 0 }; this.maxCombo = 0; this.paused = false; this.result = null;
+    this.combo = { n: 0, t: 0, moves: [], rank: 0, dmg: 0 }; this.maxCombo = 0; this.paused = false; this.result = null;
     this.comboName = null; this.comboRank = null; this.punch = 0; this.punchX = W / 2; this.punchY = H / 2; this.hurtVig = 0;
     const p = this.teams[0].f[0], e = this.teams[1].f[0];
     p.x = 330; e.x = 950; p.facing = 1; e.facing = -1;
@@ -1374,7 +1467,7 @@ const Battle = {
     if (idx === undefined || this.phase !== 'play' || T.swapCd > 0) return;
     const nx = T.f[idx];
     if (nx.hp <= 0) return;
-    if (!['idle', 'walk', 'air', 'action'].includes(cur.state) || (cur.action && cur.action.kind === 'ult')) return;
+    if (!['idle', 'walk', 'air', 'action', 'guard'].includes(cur.state) || (cur.action && cur.action.kind === 'ult')) return;
     this.swapIn(t, idx, false);
   },
   swapIn(t, idx, forced) {
@@ -1389,7 +1482,9 @@ const Battle = {
     spawnFX(nx.x); Sound.play('swap');
     if (t === 0) this.resetCombo();
   },
-  resetCombo() { this.combo.n = 0; this.combo.t = 0; this.combo.moves = []; this.combo.rank = 0; },
+  resetCombo() { if (this.combo.dmg > 0) this.lastComboDmg = this.combo.dmg; this.combo.n = 0; this.combo.t = 0; this.combo.moves = []; this.combo.rank = 0; this.combo.dmg = 0; },
+  restart() { Sound.play('ui'); this.init(Save.data.order, Save.data.diff, this.mode); },
+  cycleDummy() { this.dummy = (this.dummy + 1) % DUMMY_MODES.length; Sound.play('ui'); },
   attackBox(f, h) {
     const o = this.opp(f);
     if (h.arc) {
@@ -1464,10 +1559,15 @@ const Battle = {
   },
   applyHit(att, def, h) {
     if (!def.onField || def.inv > 0 || def.state === 'ko' || def.state === 'enter' || def.state === 'down') return false;
+    if (def.state === 'guard') {
+      const bdir = h.dir || (h.aoe ? Math.sign(def.x - att.x) || att.facing : att.facing);
+      if (bdir === -def.facing) return this.blockHit(att, def, h, bdir);
+    }
     // light damage scaling on long combos keeps juggles from running away
     const scale = Math.max(0.55, 1 - Math.max(0, def.comboHits - 5) * 0.04);
     const dmg = Math.max(1, Math.round(h.dmg * scale * (att.team === 1 ? this.dmgMul : 1) * rand(0.92, 1.08)));
-    def.hp = Math.max(0, def.hp - dmg); def.hitFlash = 0.1; def.comboHits++;
+    def.hp = Math.max(this.training ? 1 : 0, def.hp - dmg); def.hitFlash = 0.1; def.comboHits++; def.lastHit = this.time;
+    if (att.team === 0) this.combo.dmg += dmg;
     if (def.action && def.action.kind === 'ult') { /* super armor during ult */ } else { def.action = null; def.trail.length = 0; }
     const dir = h.dir || (h.aoe ? Math.sign(def.x - att.x) || att.facing : att.facing);
     att.energy = Math.min(100, att.energy + dmg * 0.22); def.energy = Math.min(100, def.energy + dmg * 0.12);
@@ -1489,6 +1589,44 @@ const Battle = {
     } else {
       def.state = 'hurt'; def.stun = h.stun || 0.3; def.vx = dir * h.kb; def.t = 0;
     }
+    return true;
+  },
+  // A hit that lands on a guard from the front: parry, block with chip damage, or guard break.
+  blockHit(att, def, h, dir) {
+    const isUlt = att.action && att.action.kind === 'ult' && !h.proj;
+    const hy = h.hy || 125, hx = def.x + def.facing * 34, sy = GROUND - def.y - hy;
+    def.guardIdle = 0; def.lastHit = this.time;
+    // parry: guard pressed just before the hit. No damage, and a melee attacker is left open.
+    if (def.guardT <= GUARD.parry && !isUlt) {
+      def.bstun = 0; def.energy = Math.min(100, def.energy + 8); def.guard = Math.min(100, def.guard + 10);
+      FX.add({ type: 'ring', x: hx, y: sy, life: 0.3, size: 14, r1: 120, w: 8, color: '#ffffff' });
+      FX.add({ type: 'star', x: hx, y: sy, size: 80, color: def.E.light, rot: rand(0, TAU), life: 0.22 });
+      FX.add({ type: 'text', x: def.x, y: sy - 70, text: 'PARRY!', size: 46, font: BRUSH, lw: 7, pop: 8, rise: 20, color: '#ffffff', life: 0.7 });
+      this.hitstop = Math.max(this.hitstop, 0.12); this.flash = Math.max(this.flash, 0.06); this.flashColor = '#ffffff';
+      Sound.play('parry');
+      if (!h.proj && att.onField && !(att.action && att.action.kind === 'ult')) {
+        att.action = null; att.trail.length = 0; att.state = 'hurt'; att.stun = 0.55; att.t = 0; att.vx = -att.facing * 140;
+      }
+      return true;
+    }
+    const chip = Math.max(1, Math.round(h.dmg * (isUlt ? GUARD.chip * 2.5 : GUARD.chip) * (att.team === 1 ? this.dmgMul : 1)));
+    def.hp = Math.max(1, def.hp - chip);
+    def.guard -= h.dmg * (isUlt ? GUARD.ultCost : GUARD.cost);
+    att.energy = Math.min(100, att.energy + chip * 0.5); def.energy = Math.min(100, def.energy + h.dmg * 0.08);
+    emit(att.el, hx, sy, 5, 260);
+    for (let i = 0; i < 6; i++) { const a = rand(-0.8, 0.8) + (dir > 0 ? Math.PI : 0); FX.add({ type: 'spark', x: hx, y: sy, vx: -Math.cos(a) * rand(200, 600), vy: Math.sin(a) * rand(200, 600), life: rand(0.1, 0.22), size: rand(1.5, 3), color: '#ffffff', drag: 0.02 }); }
+    if (def.guard <= 0) {
+      def.guard = 0; def.guardIdle = -0.6; def.state = 'hurt'; def.stun = GUARD.breakStun; def.t = 0; def.vx = dir * 220;
+      FX.add({ type: 'ring', x: hx, y: sy, life: 0.45, size: 20, r1: 160, w: 10, color: '#ff5a3a' });
+      FX.add({ type: 'text', x: def.x, y: sy - 80, text: 'GUARD BREAK!', size: 44, font: BRUSH, lw: 7, pop: 8, rise: 20, color: '#ff8a5a', life: 0.9 });
+      this.hitstop = Math.max(this.hitstop, 0.14); this.shake = Math.max(this.shake, 12);
+      Sound.play('guardBreak');
+      return true;
+    }
+    FX.add({ type: 'ring', x: hx, y: sy, life: 0.18, size: 10, r1: 70, w: 6, color: def.E.light });
+    def.bstun = Math.min(0.32, 0.1 + (h.stun || 0.3) * 0.35); def.vx = dir * Math.min(420, 90 + (h.kb || 0) * 0.45);
+    this.hitstop = Math.max(this.hitstop, h.heavy ? 0.06 : 0.035); this.shake = Math.max(this.shake, h.heavy ? 5 : 2);
+    Sound.play('block');
     return true;
   },
   spawnProj(f) {
@@ -1526,6 +1664,7 @@ const Battle = {
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 60);
     if (this.ultBanner) { this.ultBanner.t += dt; if (this.ultBanner.t > 1.4) this.ultBanner = null; }
     if (this.koBanner) { this.koBanner.t += dt; if (this.koBanner.t > 1.2) this.koBanner = null; }
+    if (this.timeBanner) { this.timeBanner.t += dt; if (this.timeBanner.t > 1.2) this.timeBanner = null; }
     if (this.comboName) { this.comboName.t += dt; if (this.comboName.t > 1.6) this.comboName = null; }
     if (this.comboRank) { this.comboRank.t += dt; if (this.comboRank.t > 1.1) this.comboRank = null; }
     if (this.hurtVig > 0) this.hurtVig -= dt;
@@ -1543,17 +1682,35 @@ const Battle = {
     else if (this.phase === 'banner' && this.pt > 1.1) { this.phase = 'play'; this.pt = 0; }
     const play = this.phase === 'play';
     const P = this.active(0), E = this.active(1);
+    if (play && !this.cine) {
+      if (this.training) {
+        // full meter, and health refills once a fighter has been left alone for a moment
+        if (!(P.action && P.action.kind === 'ult')) P.energy = 100;
+        [P, E].forEach((f) => { if (f.hp < f.maxHp && this.time - (f.lastHit || 0) > 1.3 && !['hurt', 'launched', 'down'].includes(f.state)) { f.hp = f.maxHp; f.hpShow = f.maxHp; } });
+      } else {
+        this.clock -= dt;
+        if (this.clock <= 0) { this.clock = 0; this.timeOver(); }
+      }
+    }
     if (C) { C.t += dt; if (C.t >= C.dur) this.cine = null; }
     const frozen = (f) => this.cine && this.cine.f !== f;
     const pin = play && !frozen(P) ? readPlayerInput(dt) : blankInput();
-    const ein = play && !frozen(E) ? this.ai.think(dt, E, P, this.teams[1], this) : blankInput();
+    let ein = blankInput();
+    if (play && !frozen(E)) {
+      if (!this.training || this.dummy === 2) ein = this.ai.think(dt, E, P, this.teams[1], this);
+      else if (this.dummy === 1) ein.guard = true;
+    }
     if (pin.swap >= 0) this.trySwap(0, pin.swap);
     if (ein.swap >= 0) this.trySwap(1, ein.swap);
     const A = [this.active(0), this.active(1)], I = [pin, ein];
     for (let t = 0; t < 2; t++) {
       const f = A[t];
       if (!f.onField || frozen(f)) continue;
-      if (this.phase === 'end' && f.state !== 'ko') { if (f.state !== 'victory' && f.state !== 'action' && f.y <= 0 && f.hp > 0) { f.state = 'victory'; f.t = 0; } }
+      if (this.phase === 'end' && f.state !== 'ko') {
+        const won = !this.result.draw && (t === 0) === this.result.win;
+        if (won && f.state !== 'victory' && f.state !== 'action' && f.y <= 0 && f.hp > 0) { f.state = 'victory'; f.t = 0; }
+        if (!won && f.state === 'guard') f.state = 'idle';
+      }
       f.update(dt, this.phase === 'end' ? blankInput() : I[t], A[1 - t], this);
     }
     // body separation
@@ -1571,7 +1728,7 @@ const Battle = {
       this.combo.t -= dt;
       // a combo ends when its timer runs out or the opponent recovers
       const E1 = this.active(1);
-      if (this.combo.t <= 0 || (this.combo.t < 1.4 && E1 && (E1.state === 'idle' || E1.state === 'walk' || E1.state === 'action'))) this.resetCombo();
+      if (this.combo.t <= 0 || (this.combo.t < 1.4 && E1 && (E1.state === 'idle' || E1.state === 'walk' || E1.state === 'action' || E1.state === 'guard'))) this.resetCombo();
     }
     if (this.phase === 'play') {
       for (let t = 0; t < 2; t++) {
@@ -1583,13 +1740,19 @@ const Battle = {
       }
     }
     if (this.phase === 'end') {
-      if (!this.result.shown && this.pt > 1.2) { this.result.shown = true; Sound.play(this.result.win ? 'win' : 'lose'); }
+      if (!this.result.shown && this.pt > 1.2) { this.result.shown = true; Sound.play(this.result.win || this.result.draw ? 'win' : 'lose'); }
     }
     FX.update(dt);
   },
-  endMatch(winner) {
+  timeOver() {
+    const share = (t) => { const f = this.teams[t].f; return f.reduce((a, m) => a + Math.max(0, m.hp), 0) / f.reduce((a, m) => a + m.maxHp, 0); };
+    const a = share(0), b = share(1);
+    this.timeBanner = { t: 0 }; Sound.play('ko');
+    this.endMatch(Math.abs(a - b) < 0.005 ? -1 : a > b ? 0 : 1, true);
+  },
+  endMatch(winner, timeout) {
     this.phase = 'end'; this.pt = 0; this.cine = null;
-    this.result = { win: winner === 0, shown: false, time: this.time, combo: this.maxCombo };
+    this.result = { win: winner === 0, draw: winner === -1, timeout: !!timeout, shown: false, time: this.time, combo: this.maxCombo };
     if (winner === 0) Save.data.wins++;
     Save.data.best = Math.max(Save.data.best, this.maxCombo); Save.store();
   },
@@ -1688,7 +1851,27 @@ const Battle = {
       const [b, tip] = weaponPoints(sk, f.L); f.trail.push({ a: b, b: tip, life: 0.14 }); if (f.trail.length > 10) f.trail.shift();
     }
     this.drawTrail(c, f);
+    this.drawGuard(c, f);
     if (f.inv > 0 && f.state === 'idle' && Math.floor(f.inv * 20) % 2) { c.save(); c.globalAlpha = 0.25; c.globalCompositeOperation = 'lighter'; renderFighter(c, f, { noFlash: true }); c.restore(); }
+  },
+  // Guard shield in front of a guarding fighter, and a small guard meter under anyone whose guard is not full.
+  drawGuard(c, f) {
+    if (f.state === 'guard') {
+      const k = f.guard / 100, cx = f.x + f.facing * 26, cy = GROUND - f.y - 112, base = f.facing > 0 ? 0 : Math.PI;
+      const parry = f.guardT <= GUARD.parry && f.bstun <= 0;
+      c.save(); c.globalCompositeOperation = 'lighter';
+      c.lineCap = 'round';
+      c.strokeStyle = rgba(parry ? '#ffffff' : f.E.light, 0.25 + 0.35 * k); c.lineWidth = 16;
+      c.beginPath(); c.arc(cx, cy, 70, base - 1.05, base + 1.05); c.stroke();
+      c.strokeStyle = rgba(f.E.main, 0.5 + 0.4 * k); c.lineWidth = 5;
+      c.beginPath(); c.arc(cx, cy, 70, base - 1.05, base + 1.05); c.stroke();
+      c.restore();
+    }
+    if (f.guard < 100 && f.state !== 'ko' && this.phase !== 'end') {
+      const w = 64, x = f.x - w / 2, y = GROUND + 16, k = f.guard / 100;
+      c.fillStyle = 'rgba(10,8,16,0.7)'; c.fillRect(x - 2, y - 2, w + 4, 8);
+      c.fillStyle = k < 0.3 ? '#ff5a3a' : '#e8f4ff'; c.fillRect(x, y, w * k, 4);
+    }
   },
   draw(c) {
     const sx = this.shake ? rand(-this.shake, this.shake) : 0, sy = this.shake ? rand(-this.shake, this.shake) * 0.6 : 0;
@@ -1698,9 +1881,11 @@ const Battle = {
     this.drawAmbient(c);
     const fs = [this.active(0), this.active(1)].filter((f) => f.onField);
     // reflections
-    c.save(); c.beginPath(); c.rect(0, GROUND, W, H - GROUND + 40); c.clip(); c.translate(0, GROUND * 2); c.scale(1, -1);
-    fs.forEach((f) => renderFighter(c, f, { alpha: 0.2, noFlash: true }));
-    c.restore();
+    if (!Quality.low) {
+      c.save(); c.beginPath(); c.rect(0, GROUND, W, H - GROUND + 40); c.clip(); c.translate(0, GROUND * 2); c.scale(1, -1);
+      fs.forEach((f) => renderFighter(c, f, { alpha: 0.2, noFlash: true }));
+      c.restore();
+    }
     // shadows
     fs.forEach((f) => { const k = 1 - Math.min(f.y / 300, 0.6); c.fillStyle = `rgba(5,10,20,${0.4 * k})`; c.beginPath(); c.ellipse(f.x, GROUND + 2, 40 * k, 8 * k, 0, 0, TAU); c.fill(); });
     drawFX(c, 'back');
@@ -1731,6 +1916,7 @@ const Battle = {
       c.fillStyle = g; c.fillRect(0, 0, W, H);
     }
     this.drawHUD(c);
+    this.drawClock(c);
     if (this.phase !== 'end') this.drawControls(c);
     this.drawBanners(c);
     if (this.paused) this.drawPause(c);
@@ -1821,6 +2007,30 @@ const Battle = {
     // combo
     this.drawCombo(c);
   },
+  // Match clock under the pause button, or the training panel; plus the TIME! banner at time-out.
+  drawClock(c) {
+    if (this.training) {
+      brushBand(c, W / 2 - 150, 74, 300, 80, 'rgba(14,10,20,0.8)', 77);
+      text(c, 'TRAINING', W / 2, 92, 22, '#ffe36b', { lw: 4 });
+      text(c, `DUMMY: ${DUMMY_MODES[this.dummy]}${isTouch ? '' : '  (T)'}`, W / 2, 116, 20, '#ffffff', { lw: 3 });
+      const dmg = this.combo.dmg || this.lastComboDmg;
+      text(c, dmg ? `${this.combo.dmg ? 'COMBO' : 'LAST COMBO'}  ${dmg} DMG` : 'HIT THE DUMMY', W / 2, 139, 17, 'rgba(255,240,210,0.9)', { lw: 3 });
+      UI.add({ x: W / 2 - 150, y: 74, w: 300, h: 80, fn: () => this.cycleDummy() });
+    } else {
+      const sec = Math.ceil(this.clock), low = sec <= 10 && this.phase === 'play';
+      const pulse = low ? 1 + 0.12 * Math.max(0, Math.sin(this.time * 12)) : 1;
+      c.save(); c.translate(W / 2, 98); c.scale(pulse, pulse);
+      text(c, String(sec), 0, 0, 38, low ? '#ff5a3a' : '#ffffff', { lw: 6 });
+      c.restore();
+    }
+    if (this.timeBanner) {
+      const t = this.timeBanner.t, sc = lerp(2, 1, easeOut(clamp(t / 0.15, 0, 1))), al = t > 0.9 ? 1 - (t - 0.9) / 0.3 : 1;
+      c.save(); c.globalAlpha = clamp(al, 0, 1); c.translate(W / 2, 200); c.scale(sc, sc);
+      inkSplash(c, 0, 0, 170, 60, 22);
+      c.font = `100px ${BRUSH}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 10; c.strokeStyle = '#3a0805'; c.strokeText('TIME!', 0, 6);
+      c.fillStyle = '#ffd23a'; c.fillText('TIME!', 0, 6); c.restore();
+    }
+  },
   drawCombo(c) {
     const C = this.combo;
     if (C.n > 1) {
@@ -1851,7 +2061,7 @@ const Battle = {
     }
     if (this.comboRank) {
       const t = this.comboRank.t, sc = lerp(2.4, 1, easeOut(clamp(t / 0.14, 0, 1))), al = t > 0.8 ? 1 - (t - 0.8) / 0.3 : 1;
-      c.save(); c.globalAlpha = clamp(al, 0, 1); c.translate(W / 2, 150); c.rotate(-0.06); c.scale(sc, sc);
+      c.save(); c.globalAlpha = clamp(al, 0, 1); c.translate(W / 2, this.training ? 200 : 150); c.rotate(-0.06); c.scale(sc, sc);
       c.font = `72px ${BRUSH}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
       c.lineWidth = 12; c.strokeStyle = INK; c.strokeText(this.comboRank.text, 0, 0);
       c.fillStyle = this.comboRank.color; c.fillText(this.comboRank.text, 0, 0);
@@ -1867,7 +2077,7 @@ const Battle = {
     const kx = bx + Touch.mx * R * (active ? 0.7 : 0), ky = by + Touch.my * R * (active ? 0.7 : 0);
     c.beginPath(); c.arc(kx, ky, 34, 0, TAU); c.fillStyle = 'rgba(70,70,80,0.55)'; c.fill(); c.lineWidth = 4; c.strokeStyle = 'rgba(255,255,255,0.7)'; c.stroke();
     c.beginPath(); c.arc(kx, ky, 26, 0, TAU); c.fillStyle = '#ffffff'; c.fill();
-    if (!isTouch) text(c, 'A / D  move   W  jump', bx, by + R + 16, 16, 'rgba(255,255,255,0.75)', { lw: 3 });
+    if (!isTouch) text(c, 'A / D  move   W  jump   S  guard', bx, by + R + 16, 16, 'rgba(255,255,255,0.75)', { lw: 3 });
     // attack
     const A = CTRL.atk, pressed = Touch.atkId !== null || Keys.down.KeyJ;
     c.beginPath(); c.arc(A.x, A.y, A.r, 0, TAU); c.fillStyle = pressed ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.14)'; c.fill(); c.lineWidth = 5; c.strokeStyle = 'rgba(255,255,255,0.7)'; c.stroke();
@@ -1949,9 +2159,12 @@ const Battle = {
     inkSplash(c, W / 2, 140, 230, 64, 41);
     text(c, 'PAUSED', W / 2, 146, 76, '#ffffff', { font: BRUSH, lw: 8 });
     this.overlayButton(c, W / 2 - 160, 230, 320, 70, 'RESUME', () => this.togglePause(), true);
-    this.overlayButton(c, W / 2 - 160, 320, 320, 70, 'RESTART', () => { Sound.play('ui'); this.init(Save.data.order, Save.data.diff); }, false);
+    this.overlayButton(c, W / 2 - 160, 320, 320, 70, 'RESTART', () => this.restart(), false);
     this.overlayButton(c, W / 2 - 160, 410, 320, 70, 'LOBBY', () => { Sound.play('ui'); Game.toLobby(); }, false);
-    text(c, isTouch ? '' : 'P / Esc to resume', W / 2, 520, 20, 'rgba(255,255,255,0.7)', { lw: 3 });
+    text(c, isTouch ? '' : 'P / Esc to resume  ·  F shows FPS', W / 2, 505, 20, 'rgba(255,255,255,0.7)', { lw: 3 });
+    rrect(c, W / 2 - 150, 524, 300, 40, 20); c.fillStyle = 'rgba(16,10,6,0.8)'; c.fill(); c.lineWidth = 2; c.strokeStyle = 'rgba(255,220,150,0.5)'; c.stroke();
+    text(c, `EFFECTS: ${Quality.label()}`, W / 2, 545, 22, '#ffffff', { lw: 3 });
+    UI.add({ x: W / 2 - 150, y: 524, w: 300, h: 40, fn: () => { Quality.cycle(); Sound.play('ui'); } });
     this.drawComboList(c, 60, 230);
   },
   drawComboList(c, x, y) {
@@ -1968,6 +2181,7 @@ const Battle = {
       ['METEOR DROP', `in the air: ${atk} ${atk} ${atk}`],
       ['GALE SLASH', `${dsh} then ${atk}`],
       ['SKILL CANCEL', 'any hit into a skill'],
+      ['PARRY', isTouch ? 'stick down just before a hit' : 'S just before a hit'],
     ];
     rows.forEach(([n, how], i) => {
       text(c, n, x, y + 32 + i * 32, 20, '#ffffff', { align: 'left', lw: 3 });
@@ -1980,16 +2194,17 @@ const Battle = {
     c.fillStyle = `rgba(6,8,14,${0.6 * k})`; c.fillRect(0, 0, W, H);
     c.save(); c.translate(W / 2, 170); c.scale(lerp(1.6, 1, k), lerp(1.6, 1, k)); c.globalAlpha = k;
     inkSplash(c, 0, 0, 330, 90, r.win ? 51 : 52);
+    const title = r.draw ? 'DRAW' : r.win ? 'VICTORY' : 'DEFEAT';
     c.transform(1, 0, -0.1, 1, 0, 0);
     c.font = `120px ${BRUSH}`; c.textAlign = 'center'; c.textBaseline = 'middle';
     const g = c.createLinearGradient(0, -60, 0, 60);
     if (r.win) { g.addColorStop(0, '#fff3a6'); g.addColorStop(0.5, '#ffc52a'); g.addColorStop(1, '#d97a00'); } else { g.addColorStop(0, '#d8dce6'); g.addColorStop(0.6, '#8a90a2'); g.addColorStop(1, '#4a4f60'); }
-    c.lineWidth = 11; c.strokeStyle = r.win ? '#3a1a02' : '#14161c'; c.strokeText(r.win ? 'VICTORY' : 'DEFEAT', 0, 6); c.fillStyle = g; c.fillText(r.win ? 'VICTORY' : 'DEFEAT', 0, 6);
+    c.lineWidth = 11; c.strokeStyle = r.win ? '#3a1a02' : '#14161c'; c.strokeText(title, 0, 6); c.fillStyle = g; c.fillText(title, 0, 6);
     c.restore();
     c.globalAlpha = k;
     const m = Math.floor(r.time / 60), s = Math.floor(r.time % 60);
-    text(c, `TIME ${m}:${String(s).padStart(2, '0')}     BEST COMBO ${r.combo}     WINS ${Save.data.wins}`, W / 2, 282, 28, '#ffffff');
-    this.overlayButton(c, W / 2 - 340, 340, 310, 74, 'REMATCH', () => { Sound.play('ui'); this.init(Save.data.order, Save.data.diff); }, true);
+    text(c, `${r.timeout ? 'TIME OUT' : 'TIME'} ${m}:${String(s).padStart(2, '0')}     BEST COMBO ${r.combo}     WINS ${Save.data.wins}`, W / 2, 282, 28, '#ffffff');
+    this.overlayButton(c, W / 2 - 340, 340, 310, 74, 'REMATCH', () => this.restart(), true);
     this.overlayButton(c, W / 2 + 30, 340, 310, 74, 'LOBBY', () => { Sound.play('ui'); Game.toLobby(); }, false);
     c.globalAlpha = 1;
   },
@@ -2003,7 +2218,7 @@ const Lobby = {
     this.heroes = HEROES.map((d) => { const f = new Fighter(d, 0); f.onField = true; return f; });
     FX.clear();
   },
-  start() { Sound.play('ui'); Game.toBattle(); },
+  start(mode) { Sound.play('ui'); Game.toBattle(mode || 'versus'); },
   update(dt) {
     this.t += dt;
     this.heroes.forEach((f) => { f.anim += dt; f.t += dt; if (f.state === 'victory' && f.t > 0.9) { f.state = 'idle'; f.t = 0; } });
@@ -2042,7 +2257,7 @@ const Lobby = {
     const lead = this.heroes[order[0]];
     brushBand(c, 470, 520, 340, 46, 'rgba(22,18,28,0.85)', 9);
     text(c, `${lead.def.name}  ·  ${lead.def.title.toUpperCase()}`, 640, 544, 28, lead.E.light);
-    text(c, isTouch ? 'Tap a hero to make them your lead' : 'Click a hero to make them your lead  ·  Enter to start', 640, 584, 18, 'rgba(255,240,210,0.9)', { lw: 3 });
+    text(c, isTouch ? 'Tap a hero to make them your lead' : 'Click a hero to make them your lead  ·  Enter to start  ·  T for training', 640, 584, 18, 'rgba(255,240,210,0.9)', { lw: 3 });
     [1, 2].forEach((si) => { const s = this.slots[si], f = this.heroes[order[si]]; text(c, f.def.name, s.x, s.y + 40, 22, '#ffffff'); });
     // logo
     c.save(); c.translate(150, 70); c.rotate(-0.04);
@@ -2073,6 +2288,7 @@ const Lobby = {
     UI.add({ x: gx, y: gy, r: 32, fn: () => { Sound.on = !Sound.on; Save.data.sound = Sound.on; Save.store(); Sound.play('ui'); } });
     // bottom-left: HEROES
     this.diamondButton(c, 110, 500, 'HEROES', () => { this.panel = true; Sound.play('ui'); }, (x, y) => drawPortrait(c, this.heroes[1], x, y, 30, 1));
+    this.diamondButton(c, 262, 500, 'TRAINING', () => this.start('training'), (x, y) => stickIcon(c, x, y + 2, 1.1, 'run', '#ffe58a'), 26);
     // START
     const sx = 1160, sy = 488, pulse = 1 + Math.sin(this.t * 4) * 0.03;
     c.save(); c.translate(sx, sy); c.scale(pulse, pulse);
@@ -2086,13 +2302,13 @@ const Lobby = {
     UI.add({ x: sx, y: sy + 10, r: 84, fn: () => this.start() });
     if (this.panel) this.drawPanel(c);
   },
-  diamondButton(c, x, y, label, fn, art) {
+  diamondButton(c, x, y, label, fn, art, size = 32) {
     c.save(); c.translate(x, y); c.rotate(Math.PI / 4);
     c.fillStyle = INK; c.fillRect(-42, -42, 84, 84);
     const g = c.createLinearGradient(-36, -36, 36, 36); g.addColorStop(0, '#ffe58a'); g.addColorStop(1, '#b8701c'); c.fillStyle = g; c.fillRect(-36, -36, 72, 72);
     c.fillStyle = '#3a1a06'; c.fillRect(-27, -27, 54, 54); c.restore();
     art(x, y);
-    text(c, label, x, y + 66, 32, '#ffffff', { lw: 6 });
+    text(c, label, x, y + 66, size, '#ffffff', { lw: 6 });
     UI.add({ x: x - 60, y: y - 60, w: 120, h: 150, fn });
   },
   drawPanel(c) {
@@ -2123,8 +2339,8 @@ const Lobby = {
       if (!isTouch) text(c, 'O', x0 + 320, y, 22, '#ffe36b', { lw: 3 });
     });
     const help = isTouch
-      ? 'Stick: move (push up to jump)  ·  Fist: attack (hold to combo)  ·  Runner: dash  ·  Star button: ultimate  ·  Tap a small portrait to tag in'
-      : 'Move A/D  ·  Jump W  ·  Attack J (hold to combo)  ·  Skills K L U I  ·  Dash Shift  ·  Ultimate O  ·  Tag in Q/E  ·  Pause P';
+      ? 'Stick: move (up to jump, down to guard)  ·  Fist: attack (hold to combo)  ·  Runner: dash  ·  Star button: ultimate  ·  Tap a small portrait to tag in'
+      : 'Move A/D  ·  Jump W  ·  Guard S  ·  Attack J (hold to combo)  ·  Skills K L U I  ·  Dash Shift  ·  Ultimate O  ·  Tag in Q/E  ·  Pause P';
     text(c, help, W / 2, 534, 18, 'rgba(255,255,255,0.85)', { lw: 3 });
     const combos = isTouch
       ? 'COMBOS  Fist x3  ·  Fist x2 + toward = Lunge  ·  Fist x2 + away = Launcher, then up to chase  ·  Fist x3 in air = Meteor Drop  ·  Runner + Fist'
@@ -2141,13 +2357,14 @@ const Lobby = {
 const Game = {
   scene: 'loading',
   toLobby() { this.scene = 'lobby'; Lobby.panel = false; Lobby.init(); },
-  toBattle() { this.scene = 'battle'; Battle.init(Save.data.order, Save.data.diff); },
+  toBattle(mode) { this.scene = 'battle'; Battle.init(Save.data.order, Save.data.diff, mode || 'versus'); },
 };
 // tiny test hook for automated checks
-window.__inkblade = { Game, Battle, Lobby, Save };
+window.__inkblade = { Game, Battle, Lobby, Save, FX, Quality };
 
 let last = performance.now();
 function frame(now) {
+  Quality.sample(now - last, Game.scene === 'battle' && !Battle.paused);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (Game.scene === 'lobby') Lobby.update(dt);
   else if (Game.scene === 'battle') Battle.update(dt);
@@ -2159,6 +2376,13 @@ function frame(now) {
   else if (Game.scene === 'battle') Battle.draw(ctx);
   else { ctx.fillStyle = '#07080c'; ctx.fillRect(0, 0, W, H); text(ctx, 'LOADING…', W / 2, H / 2, 40, '#ffffff'); }
   ctx.restore();
+  if (Quality.showFps || Quality.notice > 0) {
+    ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+    ctx.font = `14px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    const msg = Quality.notice > 0 ? 'Effects lowered for smoother play (change in pause menu)' : `${Quality.fps} FPS  ·  ${FX.list.length} FX  ·  ${Quality.low ? 'LOW' : 'HIGH'}  ·  ${view.dpr}x`;
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(view.x + 4, view.y + 4, ctx.measureText(msg).width + 12, 22);
+    ctx.fillStyle = Quality.fps < 40 && !Quality.notice ? '#ff8a5a' : '#bfffcf'; ctx.fillText(msg, view.x + 10, view.y + 8);
+  }
   if (view.ch > view.cw * 1.1) {
     ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
     ctx.font = `20px ${FONT}`; ctx.textAlign = 'center'; ctx.fillStyle = '#ffe36b';
