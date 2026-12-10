@@ -45,7 +45,7 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
 | Action | Keyboard | Touch |
 | --- | --- | --- |
 | Move / jump | A D / W (or arrows, Space) | Left stick (push up to jump) |
-| Guard (tap just before a hit to parry) | S (or Down) | Pull the stick down |
+| Guard (tap just before a hit to parry) | S (or Down) | Hold the shield button, or pull the stick down |
 | Attack (hold to combo) | J | Fist button |
 | Skills 1–4 | K L U I | Four element buttons |
 | Dash | Shift | Runner button |
@@ -57,14 +57,19 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
 
 ## Code map
 
-Everything lives in `game.js`, in this order:
+The game is split into plain scripts in `js/`, loaded in order by `index.html`. They are classic scripts, not ES modules, so there is still no build step and opening `index.html` straight from disk keeps working. Top-level names (`Battle`, `FX`, `rrect`…) are shared across the files, so a file can only use another file's names at load time if that file comes earlier in the list; inside functions, anything goes.
 
-- data: elements, characters, skills
-- pose keyframes and actions with hit timings
-- the procedural character rig and drawing
-- the FX system
-- `Fighter`, `AI` and input
-- background painters
-- `Battle`
-- roster, economy, daily quests and the menu screens (`Title`, `Shop`, `Heroes`, `Roadmap`, `Lobby`)
-- the main loop
+| File | What's in it |
+| --- | --- |
+| `js/core.js` | utilities, canvas sizing and safe areas, save data, effects quality, synthesised audio |
+| `js/data.js` | elements, skills, projectiles, pose keyframes and attack timings |
+| `js/rig.js` | the procedural character rig: skeleton, body parts, heads, weapons |
+| `js/fx.js` | particles and hit effects |
+| `js/fighter.js` | `Fighter` state machine (including guard) and the `AI` opponent |
+| `js/input.js` | keyboard and touch input, on-screen control layout (`CTRL`) |
+| `js/ui.js` | stage backgrounds and shared UI drawing helpers |
+| `js/battle.js` | `Battle`: hits, blocking, projectiles, camera, HUD, touch controls, pause and results |
+| `js/economy.js` | profile, roster stats and the mock economy (local only, no real payments) |
+| `js/menus.js` | Figma-unit drawing helpers and menu backgrounds |
+| `js/screens.js` | `Title`, `Shop`, `Heroes`, `Roadmap` and `Lobby` |
+| `js/main.js` | scene switching, the main loop, the `window.__inkblade` test hook and boot |
