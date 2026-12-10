@@ -18,7 +18,7 @@ class Fighter {
     this.guard = 100; this.guardT = 0; this.guardIdle = 0; this.bstun = 0;
     this.pow = 1; this.breath = 1;
   }
-  hurtbox() { const lying = this.state === 'down' || this.state === 'ko'; return { x0: this.x - 26, x1: this.x + 26, y0: this.y, y1: this.y + (lying ? 50 : 215) }; }
+  hurtbox() { const lying = this.state === 'down' || this.state === 'ko', s = this.size || 1; return { x0: this.x - 26 * s, x1: this.x + 26 * s, y0: this.y, y1: this.y + (lying ? 50 : 215) * s }; }
   start(kind, extra) { if (this.team === 0) Buf.clear(); this.action = Object.assign({ kind, t: 0, done: [], flags: {} }, extra || {}); this.state = 'action'; this.t = 0; this.trail.length = 0; }
   startSkill(i, B) {
     const type = this.def.skills[i][0];

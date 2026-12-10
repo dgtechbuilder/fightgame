@@ -10,7 +10,7 @@ const Game = {
   toBattle(stage, mode) { this.scene = 'battle'; UI.reset(); Battle.init(Save.data.order, stage ? storyDiff(stage) : Save.data.diff, stage || null, mode || 'versus'); },
 };
 // tiny test hook for automated checks
-window.__inkblade = { Game, Battle, Lobby, Save, Title, Shop, Heroes, Roadmap, Daily, ROSTER, FX, Quality, view, CTRL };
+window.__inkblade = { Game, Battle, Lobby, Save, Title, Shop, Heroes, Roadmap, Daily, ROSTER, FX, Quality, view, CTRL, BOSSES, stageBG };
 const loadStart = performance.now();
 function drawLoading(c) {
   const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0a2a1f'); g.addColorStop(1, '#07170f'); c.fillStyle = g; c.fillRect(0, 0, W, H);

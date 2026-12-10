@@ -227,7 +227,7 @@ const Roadmap = {
     this.ch = ch ?? Math.max(0, s.findIndex((n, k) => n < LEVELS && this.unlocked(k)));
   },
   unlocked(ch) { return ch === 0 || Save.data.story[ch - 1] >= LEVELS; },
-  foe(ch, lv) { return (ch * 4 + lv * 5 + (isBoss(lv) ? 3 : 0)) % ROSTER.length; },
+  foe(ch, lv) { return isBoss(lv) ? bossIndex(ch) : (ch * 4 + lv * 5) % ROSTER.length; },
   update(dt) { this.t += dt; },
   draw(c) {
     UI.reset();
