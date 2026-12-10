@@ -1,0 +1,29 @@
+name: Smoke test
+
+# Plays the game in headless Chromium on every push and pull request, and fails on any JS error.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the game scripts parse
+        run: for f in $(git ls-files '*.js' '*.mjs'); do node --check "$f"; done
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.66.0
+          npx playwright install --with-deps chromium
+      - name: Play the game
+        run: node tests/smoke.mjs
