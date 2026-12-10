@@ -4,14 +4,14 @@
 // ============================================================== bosses
 // Every boss node (levels 5, 10 and 15 of a chapter) is that chapter's boss: a bigger, recoloured fighter
 // with its own name, an aura, a title card before the fight, and an enrage at half health.
-const BOSSES = [
-  { id: 'cinder', name: 'GRASSFIRE KING', title: 'Burner of Kushaba', size: 1.22, look: { skin: '#8e2a1c', hairColor: '#ff8a2a', accColor: '#ffd27a', sash: '#ffb13a' } },
-  { id: 'sora', name: 'FALLS WARDEN', title: 'Keeper of Maji', size: 1.18, look: { coat: '#0d2a4a', patternColor: '#7fe0ff', hairColor: '#e8f6ff', accColor: '#7fe0ff', sash: '#e8f6ff' } },
-  { id: 'hana', name: 'CORAL QUEEN', title: 'Tide of Pwani', size: 1.18, look: { coat: '#c0405a', patternColor: '#ffd0a0', hairColor: '#f4f0e8', sash: '#3fd6c8' } },
-  { id: 'veil', name: 'PASS WRAITH', title: 'Cold Breath of Mlima', size: 1.22, look: { coat: '#1d2a44', patternColor: '#bfefff', inner: '#0b1220', hairColor: '#ffffff', sash: '#8fe6ff' } },
-  { id: 'kenji', name: 'SANDSTORM RONIN', title: 'Lord of Jangwani', size: 1.2, look: { coat: '#6a4a1a', patternColor: '#ffe08a', hairColor: '#f2e2b0', wraps: '#d9b46a', sash: '#c8462a' } },
-  { id: 'maw', name: 'MSITU DEVOURER', title: 'The Forest Mouth', size: 1.24, look: { hairColor: '#8fe07a', accColor: '#2e6a2a', sash: '#2e6a2a', pants: '#1e2a1a' } },
-  { id: 'maw', name: 'HOLLOW EMPEROR', title: 'Lord of Kilele', size: 1.32, look: { skin: '#b8a8d8', hairColor: '#1a1020', accColor: '#d4140f', sash: '#d4140f', pants: '#14101c' } },
+const BOSSES = [ // monsters and spirits from African folklore, built on a base fighter
+  { id: 'shaka', name: 'ADZE', title: 'Firefly Spirit of Kushaba', size: 1.22, look: { skin: '#5a1a10', hairColor: '#ff8a2a', accColor: '#ffd27a', sash: '#ffb13a', pants: '#3a120a', blade: '#ffb13a' } },
+  { id: 'mamiwata', name: 'MAMLAMBO', title: 'River Goddess of Maji', size: 1.2, look: { coat: '#0d2a4a', patternColor: '#7fe0ff', hairColor: '#e8f6ff', accColor: '#7fe0ff', sash: '#e8f6ff' } },
+  { id: 'anansi', name: 'POPOBAWA', title: 'Night Terror of Pwani', size: 1.22, look: { coat: '#1a1424', patternColor: '#6a5a8a', skin: '#241a22', accColor: '#ff4a6a', sash: '#ff4a6a' } },
+  { id: 'mekatilili', name: 'NINKI NANKA', title: 'Dragon of Mlima Pass', size: 1.24, look: { coat: '#1d3a2c', pattern: 'scales', patternColor: '#9fffc8', accColor: '#2f8a5a', sash: '#9fffc8', skin: '#3a4a3a' } },
+  { id: 'nzinga', name: 'GROOTSLANG', title: 'Serpent of Jangwani', size: 1.24, look: { coat: '#6a4a1a', pattern: 'scales', patternColor: '#ffe08a', hairColor: '#2a1a0a', accColor: '#ffd27a', sash: '#c8462a' } },
+  { id: 'shaka', name: 'KISHI', title: 'Two-Faced Hunter of Msitu', size: 1.24, look: { skin: '#2a3a1a', hairColor: '#8fe07a', accColor: '#2e6a2a', sash: '#2e6a2a', pants: '#1e2a1a', wraps: '#8fe07a' } },
+  { id: 'sango', name: 'IMPUNDULU', title: 'Lightning Bird of Kilele', size: 1.32, look: { skin: '#2a2236', coat: '#14101c', patternColor: '#d4c0ff', hairColor: '#f4f0ff', accColor: '#d4140f', sash: '#d4140f', pants: '#14101c', acc: 'feathers' } },
 ];
 const bossIndex = (ch) => Math.max(0, ROSTER.findIndex((d) => d.id === BOSSES[ch % BOSSES.length].id));
 // A boss fighter: its own copy of the base fighter's def (so enrage can speed it up without touching the roster).

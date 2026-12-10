@@ -17,8 +17,9 @@ const Battle = {
     // boss levels: the chapter's boss leads the foe team (story.js)
     const boss = stage && isBoss(stage.lv);
     if (boss) this.teams[1].f[0] = makeBoss(stage.ch, 1);
-    if (stage) stageBG(stage.ch);
-    this.bossBanner = null; this.introLen = boss ? BOSS_INTRO : 0.9;
+    // every fight happens on one of the seven African stages (story: the chapter's own; versus/training: a random one)
+    this.bgCh = stage ? stage.ch : Math.floor(Math.random() * STAGES.length); stageBG(this.bgCh);
+    this.pu = null; this.bossBanner = null; this.introLen = boss ? BOSS_INTRO : 0.9;
     this.teams[0].f.forEach((f, k) => { const st = heroStats(order[k]); f.pow = st.pow; f.breath = st.breathK; f.maxHp = f.hp = f.hpShow = st.hp; });
     if (stage) {
       const m = 0.8 + stage.ch * 0.12 + stage.lv * 0.02, hm = m * (isBoss(stage.lv) ? 1.3 : 1);
@@ -142,7 +143,7 @@ const Battle = {
     }
     // light damage scaling on long combos keeps juggles from running away
     const scale = Math.max(0.55, 1 - Math.max(0, def.comboHits - 5) * 0.04);
-    const dmg = Math.max(1, Math.round(h.dmg * scale * att.pow * (att.team === 1 ? this.dmgMul : 1) * rand(0.92, 1.08)));
+    const dmg = Math.max(1, Math.round(h.dmg * scale * att.pow * (att.team === 1 ? this.dmgMul : 1) * puDamage(att, def) * rand(0.92, 1.08)));
     def.hp = Math.max(this.training ? 1 : 0, def.hp - dmg); def.hitFlash = 0.1; def.comboHits++; def.lastHit = this.time;
     if (att.team === 0) this.combo.dmg += dmg;
     if (def.action && def.action.kind === 'ult') { /* super armor during ult */ } else { def.action = null; def.trail.length = 0; }
@@ -303,6 +304,7 @@ const Battle = {
       T.f.forEach((f, i) => { if (i !== T.active && f.hp > 0) { f.hp = Math.min(f.maxHp, f.hp + 10 * dt); f.hpShow = Math.max(f.hpShow, f.hp); f.anim += dt; for (let k = 0; k < 4; k++) if (f.cd[k] > 0) f.cd[k] -= dt; } });
     }
     if (play) updateBosses(this, dt);
+    updatePowerups(this, dt);
     if (this.combo.t > 0) {
       this.combo.t -= dt;
       // a combo ends when its timer runs out or the opponent recovers
@@ -397,8 +399,8 @@ const Battle = {
         c.fillStyle = E.main; c.fill(); c.lineWidth = 3; c.strokeStyle = '#ffffff'; c.stroke(); break;
       case 'blossom':
         c.rotate(p.rot);
-        for (let i = 0; i < 5; i++) { c.rotate(TAU / 5); c.beginPath(); c.ellipse(r * 0.55, 0, r * 0.55, r * 0.3, 0, 0, TAU); c.fillStyle = i % 2 ? '#ffd1e6' : E.main; c.fill(); c.lineWidth = 2; c.strokeStyle = '#7a1745'; c.stroke(); }
-        c.beginPath(); c.arc(0, 0, r * 0.22, 0, TAU); c.fillStyle = '#ffe36b'; c.fill(); break;
+        for (let i = 0; i < 5; i++) { c.rotate(TAU / 5); c.beginPath(); c.ellipse(r * 0.55, 0, r * 0.55, r * 0.3, 0, 0, TAU); c.fillStyle = i % 2 ? E.light : E.main; c.fill(); c.lineWidth = 2; c.strokeStyle = E.dark; c.stroke(); }
+        c.beginPath(); c.arc(0, 0, r * 0.3, 0, TAU); c.fillStyle = '#fff6d8'; c.fill(); c.lineWidth = 2; c.strokeStyle = E.dark; c.stroke(); break;
       case 'thunder':
         c.beginPath(); c.arc(0, 0, r * 0.7, 0, TAU); c.fillStyle = '#fffbe0'; c.fill();
         c.strokeStyle = E.main; c.lineWidth = 3;
@@ -442,6 +444,7 @@ const Battle = {
     this.drawGuard(c, f);
     if (f.inv > 0 && f.state === 'idle' && Math.floor(f.inv * 20) % 2) { c.save(); c.globalAlpha = 0.25; c.globalCompositeOperation = 'lighter'; renderFighter(c, f, { noFlash: true }); c.restore(); }
     f.hitFlash = flash;
+    drawBuff(c, f, this.time);
     if (flash > 0) { c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.9; renderFighter(c, f, { noFlash: true }); c.restore(); }
   },
   // Guard shield in front of a guarding fighter, and a small guard meter under anyone whose guard is not full.
@@ -467,11 +470,11 @@ const Battle = {
     const sx = this.shake ? rand(-this.shake, this.shake) : 0, sy = this.shake ? rand(-this.shake, this.shake) * 0.6 : 0;
     c.save();
     c.translate(W / 2 + sx, H / 2 + sy); c.scale(this.cam.z, this.cam.z); c.translate(-this.cam.x, -this.cam.y);
-    c.drawImage(this.stage ? stageBG(this.stage.ch) : BG.forest, 0, 0);
+    c.drawImage(stageBG(this.bgCh), 0, 0);
     this.drawAmbient(c);
     const fs = [this.active(0), this.active(1)].filter((f) => f.onField);
     // reflections
-    if (!Quality.low && (!this.stage || stageTheme(this.stage.ch).reflect)) {
+    if (!Quality.low && stageTheme(this.bgCh).reflect) {
       c.save(); c.beginPath(); c.rect(0, GROUND, W, H - GROUND + 40); c.clip(); c.translate(0, GROUND * 2); c.scale(1, -1);
       fs.forEach((f) => renderFighter(c, f, { alpha: 0.2, noFlash: true }));
       c.restore();
@@ -480,6 +483,7 @@ const Battle = {
     fs.forEach((f) => { const k = 1 - Math.min(f.y / 300, 0.6); c.fillStyle = `rgba(5,10,20,${0.4 * k})`; c.beginPath(); c.ellipse(f.x, GROUND + 2, 40 * k, 8 * k, 0, 0, TAU); c.fill(); });
     drawFX(c, 'back');
     drawFX(c, 'mid');
+    drawPowerups(c, this);
     const order = fs.slice().sort((p, q) => (p.state === 'action') - (q.state === 'action'));
     if (this.cine) {
       order.filter((f) => f !== this.cine.f).forEach((f) => this.drawFighterFull(c, f));
@@ -513,23 +517,7 @@ const Battle = {
     if (this.phase === 'end' && this.result.shown) this.drawResult(c);
   },
   drawAmbient(c) {
-    const t = this.time;
-    if (this.stage) { stageAmbient(c, stageTheme(this.stage.ch).amb, t); return; }
-    c.save(); c.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 26; i++) {
-      const y = 440 + ((i * 37) % 150), x = ((i * 211 + t * (12 + (i % 5) * 6)) % (W + 160)) - 80, w = 30 + (i % 4) * 22;
-      c.strokeStyle = `rgba(200,230,245,${0.07 + 0.06 * Math.sin(t * 2 + i)})`; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x, y); c.lineTo(x + w, y); c.stroke();
-    }
-    for (let i = 0; i < 14; i++) {
-      const x = (i * 97 + Math.sin(t * 0.4 + i) * 60 + t * 8) % W, y = 200 + ((i * 53) % 220) + Math.sin(t * 0.9 + i * 2) * 20;
-      const a = 0.35 + 0.35 * Math.sin(t * 3 + i * 1.3);
-      c.fillStyle = `rgba(210,255,190,${a * 0.25})`; c.beginPath(); c.arc(x, y, 6, 0, TAU); c.fill();
-      c.fillStyle = `rgba(235,255,210,${a})`; c.beginPath(); c.arc(x, y, 1.8, 0, TAU); c.fill();
-    }
-    c.restore();
-    const mx = (t * 18) % (W * 2) - W * 0.5;
-    const g = c.createRadialGradient(mx, 420, 20, mx, 420, 420); g.addColorStop(0, 'rgba(200,220,230,0.12)'); g.addColorStop(1, 'rgba(200,220,230,0)');
-    c.fillStyle = g; c.fillRect(mx - 420, 300, 840, 240);
+    stageAmbient(c, stageTheme(this.bgCh).amb, this.time);
   },
   drawHUD(c) {
     UI.reset();
@@ -584,7 +572,7 @@ const Battle = {
       });
     }
     // stage name + pause diamond
-    label(c, this.stage ? STAGES[this.stage.ch] : STAGES[0], 437, 34, 18, { font: OJ, ls: 3 });
+    label(c, STAGES[this.bgCh], 437, 34, 18, { font: OJ, ls: 3 });
     const cx = 437, cy = 75;
     c.save(); c.translate(cx, cy); c.rotate(Math.PI / 4);
     c.fillStyle = 'rgba(10,8,16,0.55)'; c.fillRect(-13, -13, 26, 26); c.lineWidth = 2.6; c.strokeStyle = '#ffffff'; c.strokeRect(-13, -13, 26, 26);
