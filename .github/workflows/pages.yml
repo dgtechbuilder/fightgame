@@ -26,7 +26,13 @@ jobs:
       - name: Check the game scripts parse
         run: for f in $(git ls-files '*.js'); do node --check "$f"; done
       - name: Collect site files
-        run: rsync -a --exclude '.git*' --exclude '_site' --exclude '*.md' --exclude 'docs' --exclude 'tests' ./ _site/
+        run: rsync -a --exclude '.git*' --exclude '_site' --exclude '*.md' --exclude 'docs' --exclude 'tests' --exclude 'tools' ./ _site/
+      - name: Turn on crash reports when the repository has a Sentry DSN
+        if: vars.SENTRY_DSN != ''
+        env:
+          SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+        run: |
+          node -e "require('fs').writeFileSync('_site/js/sentry-config.js', 'window.SENTRY_SETTINGS = ' + JSON.stringify({ dsn: process.env.SENTRY_DSN, release: 'inkblade@' + process.env.GITHUB_SHA.slice(0, 7) }) + ';\n')"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
