@@ -55,6 +55,17 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
 | Training: switch dummy | T | Tap the training panel |
 | FPS meter | F | (add `?fps` to the URL) |
 
+## Testing
+
+`tests/smoke.mjs` plays the game in headless Chromium and fails on any JS error. It walks every screen, plays versus on Hard (attacks, skills, dash, guard, tag), forces a time-out, runs training and a story boss level, then plays a battle on an iPhone-sized touch screen using the on-screen stick and attack button. GitHub Actions runs it on every push and pull request (`.github/workflows/smoke.yml`).
+
+To run it yourself:
+
+```
+npm install --no-save playwright && npx playwright install chromium
+node tests/smoke.mjs
+```
+
 ## Code map
 
 The game is split into plain scripts in `js/`, loaded in order by `index.html`. They are classic scripts, not ES modules, so there is still no build step and opening `index.html` straight from disk keeps working. Top-level names (`Battle`, `FX`, `rrect`…) are shared across the files, so a file can only use another file's names at load time if that file comes earlier in the list; inside functions, anything goes.
