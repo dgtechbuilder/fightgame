@@ -27,3 +27,10 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Play the game
         run: node tests/smoke.mjs
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-shots
+          path: smoke-shots/
+          if-no-files-found: ignore

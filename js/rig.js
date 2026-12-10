@@ -411,7 +411,7 @@ function drawBody(c, f, sk, o = {}) {
 }
 function renderFighter(c, f, o = {}) {
   const pose = fighterPose(f);
-  const sk = skel(f.x, o.gy ?? GROUND, f.y, pose, f.facing, o.S || 1);
+  const sk = skel(f.x, o.gy ?? GROUND, f.y, pose, f.facing, (o.S || 1) * (f.size || 1));
   if (f.def.sprite) drawSprite(c, f, sk, pose, o); else drawBody(c, f, sk, o);
   return sk;
 }

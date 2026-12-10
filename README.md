@@ -83,4 +83,5 @@ The game is split into plain scripts in `js/`, loaded in order by `index.html`. 
 | `js/economy.js` | profile, roster stats and the mock economy (local only, no real payments) |
 | `js/menus.js` | Figma-unit drawing helpers and menu backgrounds |
 | `js/screens.js` | `Title`, `Shop`, `Heroes`, `Roadmap` and `Lobby` |
+| `js/story.js` | story mode bosses (one per chapter, title card, enrage at half health) and the seven chapter fight backdrops |
 | `js/main.js` | scene switching, the main loop, the `window.__inkblade` test hook and boot |

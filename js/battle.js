@@ -14,10 +14,15 @@ const Battle = {
     if (stage) { const lead = Roadmap.foe(stage.ch, stage.lv); foes = [lead].concat(shuffle(pool.filter((i) => i !== lead))).slice(0, 3); }
     const mk = (idx, team) => ({ f: idx.map((i) => new Fighter(ROSTER[i], team)), active: 0, swapCd: 0 });
     this.teams = [mk(order, 0), mk(foes, 1)];
+    // boss levels: the chapter's boss leads the foe team (story.js)
+    const boss = stage && isBoss(stage.lv);
+    if (boss) this.teams[1].f[0] = makeBoss(stage.ch, 1);
+    if (stage) stageBG(stage.ch);
+    this.bossBanner = null; this.introLen = boss ? BOSS_INTRO : 0.9;
     this.teams[0].f.forEach((f, k) => { const st = heroStats(order[k]); f.pow = st.pow; f.breath = st.breathK; f.maxHp = f.hp = f.hpShow = st.hp; });
     if (stage) {
       const m = 0.8 + stage.ch * 0.12 + stage.lv * 0.02, hm = m * (isBoss(stage.lv) ? 1.3 : 1);
-      this.teams[1].f.forEach((f) => { f.pow = m; f.maxHp = f.hp = f.hpShow = Math.round(f.def.hp * hm); });
+      this.teams[1].f.forEach((f) => { f.pow = m * (f.boss ? 1.1 : 1); f.maxHp = f.hp = f.hpShow = Math.round(f.def.hp * hm * (f.boss ? 1.25 : 1)); });
     }
     this.diff = diff; this.dmgMul = [0.75, 1, 1.18][diff];
     this.ai = new AI(diff);
@@ -235,6 +240,7 @@ const Battle = {
     if (this.flash > 0) this.flash -= dt;
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 60);
     if (this.ultBanner) { this.ultBanner.t += dt; if (this.ultBanner.t > 1.4) this.ultBanner = null; }
+    if (this.bossBanner) { this.bossBanner.t += dt; if (this.bossBanner.t > 1.6) this.bossBanner = null; }
     if (this.koBanner) { this.koBanner.t += dt; if (this.koBanner.t > 1.2) this.koBanner = null; }
     if (this.timeBanner) { this.timeBanner.t += dt; if (this.timeBanner.t > 1.2) this.timeBanner = null; }
     if (this.comboName) { this.comboName.t += dt; if (this.comboName.t > 1.6) this.comboName = null; }
@@ -250,7 +256,7 @@ const Battle = {
     if (this.hitstop > 0) { this.hitstop -= dt; FX.update(dt * 0.25); return; }
     if (this.slow > 0) { this.slow -= dt; dt *= 0.35; }
     this.pt += dt;
-    if (this.phase === 'intro' && this.pt > 0.9) { this.phase = 'banner'; this.pt = 0; Sound.play('fight'); }
+    if (this.phase === 'intro' && this.pt > (this.introLen || 0.9)) { this.phase = 'banner'; this.pt = 0; Sound.play('fight'); }
     else if (this.phase === 'banner' && this.pt > 1.1) { this.phase = 'play'; this.pt = 0; }
     const play = this.phase === 'play';
     const P = this.active(0), E = this.active(1);
@@ -296,6 +302,7 @@ const Battle = {
       if (T.swapCd > 0) T.swapCd -= dt;
       T.f.forEach((f, i) => { if (i !== T.active && f.hp > 0) { f.hp = Math.min(f.maxHp, f.hp + 10 * dt); f.hpShow = Math.max(f.hpShow, f.hp); f.anim += dt; for (let k = 0; k < 4; k++) if (f.cd[k] > 0) f.cd[k] -= dt; } });
     }
+    if (play) updateBosses(this, dt);
     if (this.combo.t > 0) {
       this.combo.t -= dt;
       // a combo ends when its timer runs out or the opponent recovers
@@ -425,6 +432,7 @@ const Battle = {
   drawFighterFull(c, f) {
     // Hit flash: draw normally, then add a bright copy on top (below). Canvas filters cost 30x a normal frame and stalled every hit.
     if (!f.onField) return; const flash = f.hitFlash; f.hitFlash = 0;
+    drawBossAura(c, f, this.time);
     const sk = renderFighter(c, f);
     const a = f.action;
     if (f.state === 'action' && a && ACTIONS[a.kind].trail && a.t < ACTIONS[a.kind].dur * 0.7) {
@@ -459,11 +467,11 @@ const Battle = {
     const sx = this.shake ? rand(-this.shake, this.shake) : 0, sy = this.shake ? rand(-this.shake, this.shake) * 0.6 : 0;
     c.save();
     c.translate(W / 2 + sx, H / 2 + sy); c.scale(this.cam.z, this.cam.z); c.translate(-this.cam.x, -this.cam.y);
-    c.drawImage(BG.forest, 0, 0);
+    c.drawImage(this.stage ? stageBG(this.stage.ch) : BG.forest, 0, 0);
     this.drawAmbient(c);
     const fs = [this.active(0), this.active(1)].filter((f) => f.onField);
     // reflections
-    if (!Quality.low) {
+    if (!Quality.low && (!this.stage || stageTheme(this.stage.ch).reflect)) {
       c.save(); c.beginPath(); c.rect(0, GROUND, W, H - GROUND + 40); c.clip(); c.translate(0, GROUND * 2); c.scale(1, -1);
       fs.forEach((f) => renderFighter(c, f, { alpha: 0.2, noFlash: true }));
       c.restore();
@@ -506,6 +514,7 @@ const Battle = {
   },
   drawAmbient(c) {
     const t = this.time;
+    if (this.stage) { stageAmbient(c, stageTheme(this.stage.ch).amb, t); return; }
     c.save(); c.globalCompositeOperation = 'lighter';
     for (let i = 0; i < 26; i++) {
       const y = 440 + ((i * 37) % 150), x = ((i * 211 + t * (12 + (i % 5) * 6)) % (W + 160)) - 80, w = 30 + (i % 4) * 22;
@@ -527,7 +536,7 @@ const Battle = {
     fbegin(c);
     for (let side = 0; side < 2; side++) {
       const T = this.teams[side], f = T.f[T.active], L = side === 0, X = (x) => (L ? x : 874 - x), dir = L ? 1 : -1, al = L ? 'left' : 'right';
-      label(c, dispName(f.def), X(95), 29, 18, { font: OJ, ls: 5, align: al });
+      label(c, f.boss ? f.boss.name : dispName(f.def), X(95), 29, 18, { font: OJ, ls: f.boss ? 3 : 5, align: al, color: f.boss ? (f.boss.enraged ? '#ff5a3a' : '#ffd36b') : undefined });
       // health bar (220 x 9)
       const bx = 95, by = 41, bw = 220, bh = 9, x0 = Math.min(X(bx), X(bx + bw));
       rrect(c, x0 - 1, by - 1, bw + 2, bh + 2, 2); c.fillStyle = 'rgba(10,8,16,0.75)'; c.fill();
@@ -545,7 +554,7 @@ const Battle = {
       c.fillRect(L ? X(ex) : X(ex) - ew * ep, ey, ew * ep, eh);
       label(c, String(Math.floor(f.energy)), X(ex + ew / 2), ey + 3.8, 6.5, { weight: 600 });
       // player tag
-      const tag = side === 0 ? Save.data.player : this.stage ? `Chapter ${this.stage.ch + 1}-${this.stage.lv + 1}` : `CPU ${DIFFS[this.diff]}`;
+      const tag = side === 0 ? Save.data.player : this.stage ? `${f.boss ? 'BOSS  ' : ''}Chapter ${this.stage.ch + 1}-${this.stage.lv + 1}` : `CPU ${DIFFS[this.diff]}`;
       if (L) { kenyaFlag(c, 120, 78); label(c, tag, 143, 85, 12, { font: OJ, align: 'left', ls: 0.3 }); }
       else { kenyaFlag(c, 874 - 139, 78); label(c, tag, 874 - 143, 85, 12, { font: OJ, align: 'right', ls: 0.3 }); }
       // portrait + reserves
@@ -720,6 +729,7 @@ const Battle = {
     if (key) text(c, key, x + r * 0.7, y + r * 0.8, key.length > 1 ? 13 : 18, '#ffe36b');
   },
   drawBanners(c) {
+    drawBossCards(c, this);
     if (this.phase === 'banner') {
       const t = this.pt, k = clamp(t / 0.18, 0, 1), sc = lerp(1.8, 1, easeOut(k)), al = t > 0.85 ? 1 - (t - 0.85) / 0.25 : 1;
       c.save(); c.globalAlpha = clamp(al, 0, 1); c.translate(W / 2, H / 2 - 20); c.scale(sc, sc);

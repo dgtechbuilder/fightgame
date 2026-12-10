@@ -3,7 +3,7 @@
 // Run: npx playwright install chromium && node tests/smoke.mjs   (serves the repo itself, no build step)
 import { chromium } from 'playwright';
 import http from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdir } from 'node:fs/promises';
 import { extname, join, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,6 +17,7 @@ const server = http.createServer(async (req, res) => {
   catch { res.writeHead(404); res.end(); }
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const SHOTS = join(ROOT, 'smoke-shots');
 const URL_ = `http://127.0.0.1:${server.address().port}/index.html`;
 
 const results = [];
@@ -80,6 +81,41 @@ try {
     await page.waitForFunction(() => window.__inkblade.Battle.phase === 'play', null, { timeout: 10000 });
     for (let i = 0; i < 15; i++) { await page.keyboard.press('KeyJ'); await sleep(80); }
     check('desktop: story boss battle runs', errors.length === 0, errors.at(-1));
+
+    // Bosses: every chapter's boss leads its boss levels, has its own name, and enrages at half health.
+    const bossOk = await page.evaluate(() => {
+      const I = window.__inkblade, B = I.Battle.teams[1].f[0];
+      return !!(B.boss && B.boss.name === I.BOSSES[0].name && B.size > 1 && I.Roadmap.foe(0, 4) === I.ROSTER.findIndex((d) => d.id === I.BOSSES[0].id));
+    });
+    check('desktop: chapter boss leads the boss level', bossOk);
+    await page.evaluate(() => { const I = window.__inkblade, f = I.Battle.active(1); f.hp = Math.floor(f.maxHp * 0.4); });
+    await page.waitForFunction(() => { const f = window.__inkblade.Battle.active(1); return !!(f.boss && f.boss.enraged); }, null, { timeout: 5000 }).catch(() => {});
+    const enraged = await page.evaluate(() => { const B = window.__inkblade.Battle, f = B.active(1); return !!(f.boss && f.boss.enraged && B.bossBanner); });
+    check('desktop: boss enrages at half health', enraged && errors.length === 0, errors.at(-1));
+    for (let ch = 1; ch < 7; ch++) {
+      await page.evaluate((ch) => window.__inkblade.Game.toBattle({ ch, lv: 14 }), ch);
+      await sleep(400);
+    }
+    const bosses = await page.evaluate(() => { const I = window.__inkblade; return I.BOSSES.length === 7 && new Set(I.BOSSES.map((b) => b.name)).size === 7; });
+    check('desktop: all 7 chapter bosses load', bosses && errors.length === 0, errors.at(-1));
+
+    // Backdrops: each chapter has its own painted fight stage.
+    const looks = await page.evaluate(() => {
+      const I = window.__inkblade;
+      return [0, 1, 2, 3, 4, 5, 6].map((ch) => {
+        const d = I.stageBG(ch).getContext('2d').getImageData(0, 0, 1280, 600).data; let r = 0, g = 0, b = 0;
+        for (let i = 0; i < d.length; i += 4 * 97) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+        return `${Math.round(r / 1e4)},${Math.round(g / 1e4)},${Math.round(b / 1e4)}`;
+      });
+    });
+    check('desktop: 7 different chapter backdrops', new Set(looks).size === 7 && errors.length === 0, looks.join(' / '));
+    // Pictures for review (uploaded by CI): each chapter's boss fight on its backdrop.
+    await mkdir(SHOTS, { recursive: true });
+    for (let ch = 0; ch < 7; ch++) {
+      await page.evaluate((ch) => window.__inkblade.Game.toBattle({ ch, lv: 14 }), ch);
+      await sleep(900);
+      await page.screenshot({ path: join(SHOTS, `boss-chapter-${ch + 1}.png`) });
+    }
 
     await page.keyboard.press('KeyF'); await sleep(200);
     check('desktop: no JS errors', errors.length === 0, errors.join(' | '));
