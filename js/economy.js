@@ -13,17 +13,17 @@ const ROSTER = HEROES.concat(DEMONS, KIDS);
 KIDS.forEach((d) => { const im = new Image(); im.src = d.sprite.src; SPRITES[d.id] = im; });
 const spritesReady = Promise.all(KIDS.map((d) => new Promise((r) => { const im = SPRITES[d.id]; if (im.complete) r(); else { im.onload = r; im.onerror = r; } })));
 const META = {
-  sora: { region: 'East Africa', price: 0, desc: 'A calm river guardian who reads a fight like a current. Sora strikes in long, sweeping arcs and punishes anyone who rushes in carelessly.' },
-  hana: { region: 'Asian', price: 0, desc: 'Light on her feet and hard to pin down, Hana fights with a war fan and a storm of petals. She wins with speed, feints and relentless pressure.' },
-  kenji: { region: 'West African', price: 0, desc: 'A wandering swordsman who carries the storm in his blade. Kenji trades caution for raw power and closes any distance in a single flash.' },
-  maw: { region: 'South Africa', price: 72, desc: 'A grinning shadow that feeds on fear. Hollowmaw lurks at mid range and drags opponents into the dark with void orbs and pillars.' },
-  cinder: { region: 'West African', price: 96, desc: 'A furnace-hearted brute who shrugs off blows. Cinder Oni is slow, but one swing of his club can turn a whole round around.' },
+  mekatilili: { region: 'East Africa', price: 0, desc: 'Mekatilili wa Menza rallied the Giriama of Kenya against colonial rule with a dance and a staff. She fights like the wind off the coast: quick, sweeping and impossible to silence.' },
+  nzinga: { region: 'Central Africa', price: 0, desc: 'Queen Nzinga of Ndongo and Matamba held off an empire for forty years. She fights with a royal axe and the light of the sun, and never gives up ground.' },
+  shaka: { region: 'Southern Africa', price: 0, desc: 'Shaka kaSenzangakhona built the Zulu kingdom. He fights up close with the short iklwa spear and the buffalo-horn charge, and hits harder than anyone.' },
+  sango: { region: 'West Africa', price: 72, desc: 'Sango, the Yoruba orisha of thunder and the old king of Oyo. He swings the double axe oshe and calls thunderstones down from the sky.' },
+  mamiwata: { region: 'West Africa', price: 96, desc: 'Mami Wata, the water spirit of the coasts and rivers. She glides across the field, pulls foes into whirlpools and drowns the stage in a flood.' },
+  anansi: { region: 'West Africa', price: 120, desc: 'Kwaku Anansi, the Akan spider who owns every story. He traps foes in silk, strikes from the shadows and always has one more trick.' },
   amani: { region: 'East Africa', price: 0, desc: 'A fearless kid with puff pigtails and a grin. Amani skips into range, stomps the ground and lights up the sky with a sunshine storm.' },
   jabari: { region: 'East Africa', price: 0, desc: 'The fastest kid in the village. Jabari never stops running: he darts in, splashes foes from range and is gone before they can swing back.' },
-  veil: { region: 'Asian', price: 120, desc: 'A silent witch of the high snows. Veil freezes the field with needles of ice and keeps enemies at the end of her sickle.' },
 };
 ROSTER.forEach((d) => Object.assign(d, META[d.id]));
-const REGIONS = ['West African', 'South Africa', 'East Africa', 'Asian'];
+const REGIONS = ['West Africa', 'East Africa', 'Central Africa', 'Southern Africa'];
 const STAGES = ['KUSHABA', 'MAJI FALLS', 'PWANI COAST', 'MLIMA PASS', 'JANGWANI', 'MSITU', 'KILELE'];
 const CHAPTERS = STAGES.length, LEVELS = 15;
 const owns = (i) => ROSTER[i].price === 0 || Save.data.owned.includes(i);

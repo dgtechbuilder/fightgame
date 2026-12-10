@@ -60,7 +60,7 @@ class Fighter {
     if (this.state !== 'guard' && this.guardIdle > GUARD.regenDelay && this.guard < 100) this.guard = Math.min(100, this.guard + GUARD.regen * dt);
     if (this.state === 'idle' || this.state === 'walk') this.comboHits = 0;
     this.passThrough = false;
-    const sp = 300 * (this.def.speed || 1);
+    const sp = 300 * (this.def.speed || 1) * puSpeed(this);
     const faceOpp = () => { if (opp && opp.onField && opp.state !== 'ko') { const d = opp.x - this.x; if (Math.abs(d) > 4) this.facing = d > 0 ? 1 : -1; } };
     switch (this.state) {
       case 'enter': this.vx = 0; faceOpp(); if (this.t > 0.45) this.state = 'idle'; break;

@@ -1,6 +1,6 @@
-# Inkblade: Night Hunters
+# Inkblade: Legends of Africa
 
-A sample 2D tag-team fighting game with block-avatar fighters (rounded, long-limbed and nimble) in an ink-brush style. It's plain HTML5 canvas with no build step and no dependencies.
+A sample 2D tag-team fighting game with block-avatar fighters (rounded, long-limbed and nimble) in an ink-brush style, set in Africa with African heroes and mythology. It's plain HTML5 canvas with no build step and no dependencies.
 
 Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` by `.github/workflows/pages.yml`), or open `index.html` in a browser, or serve the folder (`npx serve .` or `python3 -m http.server`) and load it on a phone in landscape.
 
@@ -33,9 +33,12 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
 
   Long combos have light damage scaling. The combo list is also on the pause screen and the squad sheet.
 - **Cast** (all original):
-  - Heroes: Sora (water, katana), Hana (blossom, war fan), Kenji (thunder, odachi)
-  - Demons: Hollowmaw (shadow, claws), Cinder Oni (fire, club), Veil Witch (frost, sickle)
+  - Heroes from African history (free): Mekatilili wa Menza of the Giriama (wind, staff), Queen Nzinga of Ndongo (sun, axe), Shaka of the Zulu (fire, iklwa spear)
+  - African mythology (shop): Sango, Yoruba orisha of thunder (double axe oshe), Mami Wata, the water spirit (staff), Anansi, the Akan spider trickster (shadow, claws)
+  - Story bosses from African folklore: Adze, Mamlambo, Popobawa, Ninki Nanka, Grootslang, Kishi and Impundulu, one per chapter
+  - Every fight is on one of the seven African stages (Kushaba, Maji Falls, Pwani Coast, Mlima Pass, Jangwani, Msitu, Kilele). Looks use African hair (afro, braids, locs), gele headwraps, crowns, feathers, beads, cowries, and kente, kitenge, shuka and scale patterns.
   - Kids: Amani (fire) and Jabari (water), drawn from Dean's illustrations in `assets/fighters/`. They are image sprites animated with lean, bob and tilt rather than the procedural rig. Names, elements and skills are placeholders.
+- **Power-ups** drop onto the stage during fights (`js/powerups.js`): Baobab Fruit (heal), Cowrie Shells (+50 energy), and for 7 seconds Maasai Shield (40% less damage), Talking Drum (25% faster) and Spirit Mask (30% harder hits). Whichever fighter touches it first gets it.
 - **AI** opponent at three difficulty levels. It tags out when low on health, saves its ultimate, blocks (more often on harder levels) and pressures a guarding player with multi-hit skills.
 - **Effects quality**: auto, high or low, in Settings. Auto drops to low if a battle runs slowly. Press F (or add `?fps` to the URL) for an FPS meter.
 - Sound effects are synthesised with WebAudio. The only asset files are the two character pictures in `assets/fighters/`. Progress is saved in `localStorage`.
@@ -57,7 +60,7 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
 
 ## Testing
 
-`tests/smoke.mjs` plays the game in headless Chromium and fails on any JS error. It walks every screen, plays versus on Hard (attacks, skills, dash, guard, tag), forces a time-out, runs training and a story boss level, then plays a battle on an iPhone-sized touch screen using the on-screen stick and attack button. GitHub Actions runs it on every push and pull request (`.github/workflows/smoke.yml`).
+`tests/smoke.mjs` plays the game in headless Chromium and fails on any JS error. It walks every screen, plays versus on Hard (attacks, skills, dash, guard, tag), forces a time-out, runs training, a power-up pickup, every fighter on the Heroes screen and a story boss level, then plays a battle on an iPhone-sized touch screen using the on-screen stick and attack button. GitHub Actions runs it on every push and pull request (`.github/workflows/smoke.yml`).
 
 To run it yourself:
 
@@ -84,4 +87,5 @@ The game is split into plain scripts in `js/`, loaded in order by `index.html`. 
 | `js/menus.js` | Figma-unit drawing helpers and menu backgrounds |
 | `js/screens.js` | `Title`, `Shop`, `Heroes`, `Roadmap` and `Lobby` |
 | `js/story.js` | story mode bosses (one per chapter, title card, enrage at half health) and the seven chapter fight backdrops |
+| `js/powerups.js` | African power-ups that drop onto the stage: spawning, pickup, timed effects and their drawn icons |
 | `js/main.js` | scene switching, the main loop, the `window.__inkblade` test hook and boot |

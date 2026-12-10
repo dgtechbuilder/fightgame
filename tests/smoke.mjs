@@ -52,6 +52,7 @@ try {
     // Versus on Hard: attack, skills, dash, guard; the foe should lose health.
     await page.evaluate(() => { const I = window.__inkblade; I.Save.data.diff = 2; I.Game.toBattle(); });
     await page.waitForFunction(() => window.__inkblade.Battle.phase === 'play', null, { timeout: 10000 });
+    await page.evaluate(() => { window.__inkblade.Battle.pu = { next: 999, item: null, pop: null }; }); // no heals while we measure damage
     const foeHp = () => page.evaluate(() => { const B = window.__inkblade.Battle; return B.teams[1].f.reduce((a, f) => a + Math.max(0, f.hp), 0); });
     const hp0 = await foeHp();
     for (let i = 0; i < 40; i++) {
@@ -68,6 +69,36 @@ try {
     await page.evaluate(() => { window.__inkblade.Battle.clock = 0.05; });
     await page.waitForFunction(() => !!window.__inkblade.Battle.result, null, { timeout: 8000 }).catch(() => {});
     check('desktop: time-out ends the match', !!(await page.evaluate(() => window.__inkblade.Battle.result)) && errors.length === 0, errors.at(-1));
+
+    // Power-ups: one drops onto the player and is picked up; the others apply their effect.
+    await page.evaluate(() => window.__inkblade.Game.toBattle());
+    await page.waitForFunction(() => window.__inkblade.Battle.phase === 'play', null, { timeout: 10000 });
+    await page.evaluate(() => { const I = window.__inkblade, B = I.Battle; B.pu = B.pu || { next: 999, item: null, pop: null }; B.pu.next = 999; I.spawnPowerup(B, 'drum', B.active(0).x); });
+    await page.waitForFunction(() => { const f = window.__inkblade.Battle.active(0); return !!(f.buff && f.buff.k === 'drum'); }, null, { timeout: 6000 }).catch(() => {});
+    const picked = await page.evaluate(() => { const B = window.__inkblade.Battle; return !!(B.active(0).buff && B.active(0).buff.k === 'drum' && !B.pu.item); });
+    check('desktop: power-up drops and is picked up', picked && errors.length === 0, errors.at(-1));
+    await mkdir(SHOTS, { recursive: true });
+    await page.screenshot({ path: join(SHOTS, 'powerup-pickup.png') });
+    const effects = await page.evaluate(() => {
+      const I = window.__inkblade, B = I.Battle, f = B.active(0);
+      f.hp = Math.round(f.maxHp * 0.5); const h0 = f.hp; I.grantPowerup(B, f, 'baobab'); const healed = f.hp > h0;
+      f.energy = 0; I.grantPowerup(B, f, 'cowrie'); const charged = f.energy >= 50;
+      I.grantPowerup(B, f, 'mask'); const masked = f.buff && f.buff.k === 'mask';
+      I.grantPowerup(B, f, 'shield'); const shielded = f.buff && f.buff.k === 'shield';
+      return I.POWERUPS.length === 5 && healed && charged && masked && shielded;
+    });
+    await sleep(500);
+    check('desktop: all 5 power-ups work', effects && errors.length === 0, errors.at(-1));
+
+    // Roster: the African heroes and mythology fighters all draw on the Heroes screen.
+    const ids = await page.evaluate(() => window.__inkblade.ROSTER.map((d) => d.id).join(','));
+    check('desktop: African roster loads', ids === 'mekatilili,nzinga,shaka,sango,mamiwata,anansi,amani,jabari', ids);
+    await page.evaluate(() => window.__inkblade.Game.go('heroes'));
+    for (let i = 0; i < 8; i++) {
+      await page.evaluate((i) => window.__inkblade.Heroes.pick(i), i); await sleep(150);
+      await page.screenshot({ path: join(SHOTS, `hero-${i + 1}.png`) });
+    }
+    check('desktop: every fighter draws', errors.length === 0, errors.at(-1));
 
     // Training: the dummy is never knocked out.
     await page.evaluate(() => window.__inkblade.Game.toBattle(null, 'training'));

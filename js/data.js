@@ -4,11 +4,11 @@
 // ============================================================== data
 const ELEMENTS = {
   water:   { main: '#3fb6ff', light: '#c8f1ff', dark: '#0b4f9e', particle: 'bubble' },
-  blossom: { main: '#ff5fa2', light: '#ffd6ea', dark: '#9c1f5c', particle: 'petal' },
+  blossom: { main: '#ffb627', light: '#fff0b8', dark: '#9a5a00', particle: 'petal' }, // sun gold (Nzinga)
   thunder: { main: '#ffd23a', light: '#fff7c2', dark: '#b86f00', particle: 'spark' },
   shadow:  { main: '#a46bff', light: '#e6d6ff', dark: '#3c1a7a', particle: 'smoke' },
   fire:    { main: '#ff6a2a', light: '#ffd8a0', dark: '#9a1f05', particle: 'ember' },
-  frost:   { main: '#6fe8ff', light: '#eefeff', dark: '#1d6b8a', particle: 'shard' },
+  frost:   { main: '#5fd69a', light: '#e2fff0', dark: '#1f6a4a', particle: 'shard' }, // wind (Mekatilili)
 };
 const SKILLS = { rush: { cd: 4.5 }, wave: { cd: 3.2 }, rise: { cd: 5.5 }, burst: { cd: 7 }, rain: { cd: 8 } };
 const PROJ = {
@@ -16,33 +16,35 @@ const PROJ = {
   shadow: { speed: 640, r: 32, dmg: 66 }, fire: { speed: 620, r: 36, dmg: 70 }, frost: { speed: 920, r: 20, dmg: 56 },
 };
 
+// Historical African heroes (free from the start).
 const HEROES = [
-  { id: 'sora', name: 'SORA', title: 'Tidecutter', el: 'water', hp: 1000, speed: 1,
-    look: { skin: '#f7e6d6', hair: 'spiky', hairColor: '#1c2240', acc: 'headband', accColor: '#2b86ff', coat: '#1e3f7d', coatLen: 34,
-      pattern: 'waves', patternColor: '#d9efff', inner: '#16161d', pants: '#262a3a', wraps: '#f2f2f2', sash: '#cf3a3a', weapon: 'katana', blade: '#dff5ff', hilt: '#20202a' },
-    skills: [['rush', 'Riptide Rush'], ['wave', 'Crescent Wave'], ['rise', 'Whirlpool Rise'], ['burst', 'Tidal Vortex']], ult: 'Great Flood Slash' },
-  { id: 'hana', name: 'HANA', title: 'Petalstep', el: 'blossom', hp: 920, speed: 1.12,
-    look: { skin: '#f9e8de', hair: 'bob', hairColor: '#2a1424', acc: 'foxmask', accColor: '#ffffff', coat: '#8a58c6', coatLen: 26,
-      pattern: 'sakura', patternColor: '#ffc2e0', inner: '#f6eaff', pants: '#2b2037', wraps: '#ffffff', sash: '#ff79b4', weapon: 'fan', blade: '#ff8cc0' },
-    skills: [['rush', 'Petal Dash'], ['wave', 'Blossom Shuriken'], ['rise', 'Sakura Spiral'], ['rain', 'Thousand Petals']], ult: 'Spring Requiem' },
-  { id: 'kenji', name: 'KENJI', title: 'Stormblade', el: 'thunder', hp: 950, speed: 1.05,
-    look: { skin: '#f1d9c3', hair: 'wild', hairColor: '#e2592b', acc: 'bandage', accColor: '#f4f1e8', coat: '#1c1c24', coatLen: 40,
-      pattern: 'zigzag', patternColor: '#ffcc33', inner: '#e6e6e6', pants: '#16161a', wraps: '#ffcc33', sash: '#ffcc33', weapon: 'odachi', blade: '#fff6c4', hilt: '#3a2a10' },
-    skills: [['rush', 'Flash Step'], ['wave', 'Thunderclap Bolt'], ['rain', 'Storm Call'], ['burst', 'Static Field']], ult: 'Seven Heavens Thunder' },
+  { id: 'mekatilili', name: 'MEKATILILI', title: 'Lioness of Giriama', el: 'frost', hp: 940, speed: 1.08,
+    look: { skin: '#6b3f26', hair: 'shaved', hairColor: '#1a1210', acc: 'gele', accColor: '#d9322a', coat: '#1c1c1c', coatLen: 70,
+      pattern: 'stripes', patternColor: '#efe6d0', inner: '#d9322a', pants: '#2a1e16', wraps: '#efe6d0', sash: '#2f6fb8', weapon: 'staff', blade: '#8a5a2a' },
+    skills: [['rush', 'Kifudu Dance'], ['wave', 'Freedom Call'], ['rise', 'Giriama Rising'], ['burst', 'Kaya Whirlwind']], ult: 'Lioness Unbowed' },
+  { id: 'nzinga', name: 'NZINGA', title: 'Queen of Ndongo', el: 'blossom', hp: 960, speed: 1.04,
+    look: { skin: '#5a3220', hair: 'braids', hairColor: '#141010', acc: 'crown', accColor: '#f2c14e', coat: '#7a1f3a', coatLen: 60,
+      pattern: 'kitenge', patternColor: '#f2c14e', inner: '#f6e2b0', pants: '#2a1a14', wraps: '#f6e2b0', sash: '#f2c14e', weapon: 'axe', blade: '#dcdcd2', hilt: '#4a2a10' },
+    skills: [['rush', 'Royal Charge'], ['wave', 'Sun Disc'], ['rain', 'Matamba Rain'], ['burst', 'Golden Court']], ult: 'The Undefeated Queen' },
+  { id: 'shaka', name: 'SHAKA', title: 'King of the Zulu', el: 'fire', hp: 1080, speed: 1.0,
+    look: { skin: '#4a2a1a', hair: 'shaved', hairColor: '#120c0a', acc: 'feathers', accColor: '#1a1414', coat: null, marks: 'beads',
+      pants: '#7a5a3a', wraps: '#efe6d0', sash: '#efe6d0', weapon: 'spear', blade: '#d0d4d8', hilt: '#6a4422' },
+    skills: [['rush', 'Buffalo Horns'], ['wave', 'Iklwa Throw'], ['rise', 'Impi Rise'], ['burst', 'Kraal Fire']], ult: 'Heaven Is Above' },
 ];
+// African mythology (unlocked in the shop).
 const DEMONS = [
-  { id: 'maw', name: 'HOLLOWMAW', title: 'Grinning Dark', el: 'shadow', hp: 1050, speed: 0.95,
-    look: { skin: '#d9d0e8', hair: 'long', hairColor: '#eeeaf6', acc: 'grinmask', accColor: '#6d43b8', coat: null, marks: 'runes',
-      pants: '#2d2540', wraps: null, sash: '#5b3c8f', weapon: 'claws', blade: '#e8dcff' },
-    skills: [['rush', 'Night Lunge'], ['wave', 'Void Orb'], ['rain', 'Maw Pillars'], ['burst', 'Eclipse']], ult: 'Endless Hunger' },
-  { id: 'cinder', name: 'CINDER ONI', title: 'Furnace Brute', el: 'fire', hp: 1150, speed: 0.88,
-    look: { skin: '#c4473a', hair: 'wild', hairColor: '#1c1416', acc: 'horns', accColor: '#efe0bd', coat: null, marks: 'cracks',
-      pants: '#3b2b20', wraps: '#5a463a', sash: '#d9a441', weapon: 'club', blade: '#3b3540' },
-    skills: [['rush', 'Bull Charge'], ['wave', 'Hellfire Ball'], ['rise', 'Eruption'], ['burst', 'Inferno Ring']], ult: 'Furnace Heart' },
-  { id: 'veil', name: 'VEIL WITCH', title: 'Silent Snow', el: 'frost', hp: 900, speed: 1.06,
-    look: { skin: '#eef3f6', hair: 'long', hairColor: '#d6ecff', acc: 'ofuda', accColor: '#f5ecd2', coat: '#f3f6fb', coatLen: 76,
-      pattern: 'snow', patternColor: '#8fcfe8', inner: '#33415e', pants: '#cfd9e6', wraps: '#ffffff', sash: '#4a6fa5', weapon: 'sickle', blade: '#bff4ff', hilt: '#5a4632' },
-    skills: [['rush', 'Drift'], ['wave', 'Frost Needle'], ['rain', 'Icefall'], ['burst', 'Whiteout']], ult: 'Eternal Winter' },
+  { id: 'sango', name: 'SANGO', title: 'Thunder King of Oyo', el: 'thunder', hp: 1040, speed: 0.98,
+    look: { skin: '#3e2418', hair: 'locs', hairColor: '#120d0a', acc: 'beads', accColor: '#d9322a', coat: '#b8261c', coatLen: 44,
+      pattern: 'kente', patternColor: '#f4ead8', inner: '#f4ead8', pants: '#2a1410', wraps: '#f4ead8', sash: '#f4ead8', weapon: 'oshe', blade: '#e8d8a8', hilt: '#5a2a10' },
+    skills: [['rush', 'Storm Stride'], ['wave', 'Thunderstone'], ['rain', 'Oyo Storm'], ['burst', 'Oshe Spin']], ult: 'Wrath of Oyo' },
+  { id: 'mamiwata', name: 'MAMI WATA', title: 'Spirit of the Waters', el: 'water', hp: 920, speed: 1.1,
+    look: { skin: '#3a2a22', hair: 'long', hairColor: '#0e1418', acc: 'cowrie', accColor: '#f4ead8', coat: '#0f5a6a', coatLen: 76,
+      pattern: 'scales', patternColor: '#7fe0e8', inner: '#e8f6f4', pants: '#0a2a30', wraps: '#f4ead8', sash: '#f2c14e', weapon: 'staff', blade: '#2fbfa0' },
+    skills: [['rush', 'Tidal Glide'], ['wave', 'River Mirror'], ['rise', 'Whirlpool'], ['burst', 'Serpent Coil']], ult: 'The Great Flood' },
+  { id: 'anansi', name: 'ANANSI', title: 'The Spider Trickster', el: 'shadow', hp: 960, speed: 1.06,
+    look: { skin: '#2e1e1a', hair: 'afro', hairColor: '#120c10', acc: 'eyes', accColor: '#c8a0ff', coat: '#3a2a5a', coatLen: 30,
+      pattern: 'web', patternColor: '#c8b8f0', inner: '#141018', pants: '#1e1428', wraps: '#c8b8f0', sash: '#f2c14e', weapon: 'claws', blade: '#e8dcff' },
+    skills: [['rush', 'Silk Lunge'], ['wave', 'Web Shot'], ['rain', 'Story Rain'], ['burst', 'Eight-Leg Spin']], ult: 'Every Story Is Mine' },
 ];
 const DIFFS = ['EASY', 'NORMAL', 'HARD'];
 const MATCH_TIME = 180; // seconds; at time-out the team with more total health left wins

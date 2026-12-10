@@ -33,7 +33,7 @@ function emit(el, x, y, n, spd, opt) {
     const a = rand(0, TAU), s = rand(spd * 0.3, spd);
     const p = { type: 'dot', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(0.3, 0.7), size: rand(2, 4.5), color: pick([E.main, E.light]), drag: 0.15 };
     switch (E.particle) {
-      case 'petal': Object.assign(p, { type: 'petal', size: rand(4, 7), rot: rand(0, TAU), vr: rand(-9, 9), g: 140, drag: 0.25, color: pick(['#ff9cc9', '#ffd1e6', '#ff5fa2']), life: rand(0.5, 1) }); break;
+      case 'petal': Object.assign(p, { type: 'petal', size: rand(4, 7), rot: rand(0, TAU), vr: rand(-9, 9), g: 140, drag: 0.25, color: pick(['#ffd36b', '#fff0b8', '#ffb627']), life: rand(0.5, 1) }); break;
       case 'bubble': Object.assign(p, { type: 'bubble', size: rand(3, 7), vy: p.vy - 40 }); break;
       case 'spark': Object.assign(p, { type: 'spark', size: rand(1.5, 3), drag: 0.05, life: rand(0.15, 0.35) }); break;
       case 'smoke': Object.assign(p, { type: 'smoke', size: rand(8, 16), color: pick(['#5a2d9c', '#a46bff', '#2a1640']), life: rand(0.4, 0.8), drag: 0.1 }); break;
