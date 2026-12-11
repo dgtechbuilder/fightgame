@@ -132,6 +132,7 @@ try {
     // Bosses: the fifth fight of each chapter is its boss, tapped in from the story scene; it enrages at half health.
     await page.evaluate(() => window.__inkblade.Game.toBattle({ ch: 0, lv: 4 }));
     await page.waitForFunction(() => window.__inkblade.Battle.phase === 'story', null, { timeout: 10000 });
+    await sleep(400);
     await page.mouse.click(640, 300);
     await page.waitForFunction(() => window.__inkblade.Battle.phase === 'play', null, { timeout: 10000 });
     const bossOk = await page.evaluate(() => { const I = window.__inkblade, f = I.Battle.teams[1].f[0]; return !!(f.boss && f.boss.name === I.ENEMIES[4].name && f.size > 1); });

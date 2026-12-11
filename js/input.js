@@ -62,6 +62,7 @@ canvas.addEventListener('pointerdown', (e) => {
   const p = toWorld(e.clientX, e.clientY);
   const u = UI.hit(p.x, p.y);
   if (u) { u.fn(); return; }
+  if (Game.scene === 'battle' && Battle.phase === 'story' && !Battle.paused) { Battle.beginFight(); return; }
   if (Game.scene !== 'battle' || Battle.paused || Battle.phase === 'end') return;
   const near = (c, m = 1.18) => Math.hypot(p.x - c.x, p.y - c.y) <= c.r * m;
   if (near(CTRL.atk)) { Touch.atkId = e.pointerId; Touch.atkTap = true; return; }
