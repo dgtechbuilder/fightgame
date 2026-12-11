@@ -60,7 +60,7 @@ class Fighter {
     if (this.state !== 'guard' && this.guardIdle > GUARD.regenDelay && this.guard < 100) this.guard = Math.min(100, this.guard + GUARD.regen * dt);
     if (this.state === 'idle' || this.state === 'walk') this.comboHits = 0;
     this.passThrough = false;
-    const sp = 300 * (this.def.speed || 1) * puSpeed(this);
+    const sp = 300 * (this.def.speed || 1) * puSpeed(this) * campSpeed(this);
     const faceOpp = () => { if (opp && opp.onField && opp.state !== 'ko') { const d = opp.x - this.x; if (Math.abs(d) > 4) this.facing = d > 0 ? 1 : -1; } };
     switch (this.state) {
       case 'enter': this.vx = 0; faceOpp(); if (this.t > 0.45) this.state = 'idle'; break;
@@ -286,6 +286,7 @@ class AI {
     }
     if (f.energy >= 100 && dist < 480 && r < 0.45 + this.diff * 0.2) { inp.ult = true; return inp; }
     if (o.state === 'action' && dist < 170 && Math.random() < 0.1 * (this.diff + 1)) { inp.dash = true; inp.mx = -dir; this.mx = 0; return inp; }
+    if (this.style && this.styleMove(inp, f, o, dist, dir, idx)) return inp;
     if (dist < 150) {
       this.mx = 0;
       if (o.state === 'guard' && r < 0.45) { // pressure a guard with multi-hit skills to break it
@@ -313,5 +314,31 @@ class AI {
     }
     inp.mx = this.mx;
     return inp;
+  }
+  // Story enemies' fighting styles (campaign.js STYLES). Returns true when the style made this decision.
+  styleMove(inp, f, o, dist, dir, idx) {
+    const r = Math.random(), free = f.state === 'idle' || f.state === 'walk';
+    switch (this.style) {
+      case 'sniper': // keep a gap and shoot
+        if (dist < 240 && free && r < 0.55) { this.mx = -dir; inp.mx = -dir; if (r < 0.2) { inp.dash = true; } return true; }
+        if (dist >= 240) { const w = idx('wave'), rn = idx('rain'); if (r < 0.6 && (w >= 0 || rn >= 0)) { inp.skill[w >= 0 ? w : rn] = true; return true; } if (dist > 520) { this.mx = dir; inp.mx = dir; return true; } this.mx = 0; inp.mx = 0; return true; }
+        return false;
+      case 'rusher': // close the gap fast
+        if (dist > 200 && free && r < 0.5) { inp.dash = true; inp.mx = dir; this.mx = dir; return true; }
+        return false;
+      case 'trickster': // jumps and dashes through
+        if (free && r < 0.18) { inp.jump = true; inp.mx = dir; this.mx = dir; return true; }
+        if (free && dist < 300 && r < 0.32) { inp.dash = true; inp.mx = r < 0.25 ? dir : -dir; this.mx = 0; return true; }
+        return false;
+      case 'turtle': // waits at mid range, then answers with heavy skills
+        if (dist < 150 && free && r < 0.25) { const b = idx('burst'); if (b >= 0) { inp.skill[b] = true; return true; } }
+        if (dist > 150 && dist < 360 && r < 0.3) { this.mx = 0; inp.mx = 0; return true; }
+        return false;
+      case 'brute': // walks in and swings big
+        if (dist < 170 && free && r < 0.35) { let i = idx('burst'); if (i < 0) i = idx('rise'); if (i >= 0) { inp.skill[i] = true; return true; } }
+        if (dist >= 170 && r < 0.5) { this.mx = dir; inp.mx = dir; return true; }
+        return false;
+      default: return false;
+    }
   }
 }

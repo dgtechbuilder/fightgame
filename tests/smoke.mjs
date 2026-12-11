@@ -107,30 +107,62 @@ try {
     const dummyOk = await page.evaluate(() => window.__inkblade.Battle.teams[1].f.every((f) => f.hp > 0));
     check('desktop: training dummy stays up', dummyOk && errors.length === 0, errors.at(-1));
 
-    // Story: a boss level from chapter 1.
-    await page.evaluate(() => window.__inkblade.Game.toBattle({ ch: 0, lv: 4 }));
-    await page.waitForFunction(() => window.__inkblade.Battle.phase === 'play', null, { timeout: 10000 });
-    for (let i = 0; i < 15; i++) { await page.keyboard.press('KeyJ'); await sleep(80); }
-    check('desktop: story boss battle runs', errors.length === 0, errors.at(-1));
-
-    // Bosses: every chapter's boss leads its boss levels, has its own name, and enrages at half health.
-    const bossOk = await page.evaluate(() => {
-      const I = window.__inkblade, B = I.Battle.teams[1].f[0];
-      return !!(B.boss && B.boss.name === I.BOSSES[0].name && B.size > 1 && I.Roadmap.foe(0, 4) === I.ROSTER.findIndex((d) => d.id === I.BOSSES[0].id));
+    // Story campaign: 30 fights, one enemy each, each with its own story scene, powers and style.
+    const campaign = await page.evaluate(() => {
+      const I = window.__inkblade, E = I.ENEMIES;
+      return E.length === 30 && new Set(E.map((e) => e.name)).size === 30 && I.CAMPAIGN.length === 6
+        && E.every((e) => e.story.length > 60 && e.pw.length > 0 && I.STYLES[e.style] && e.stage >= 0 && e.stage < 7)
+        && E.filter((e) => e.boss).length === 6 && E.every((e, n) => !!e.boss === (n % 5 === 4));
     });
-    check('desktop: chapter boss leads the boss level', bossOk);
+    check('desktop: 30 campaign enemies with stories, powers and styles', campaign && errors.length === 0, errors.at(-1));
+    await mkdir(SHOTS, { recursive: true });
+    await page.evaluate(() => window.__inkblade.Game.toBattle({ ch: 0, lv: 0 }));
+    await page.waitForFunction(() => window.__inkblade.Battle.phase === 'story', null, { timeout: 10000 });
+    await sleep(500);
+    await page.screenshot({ path: join(SHOTS, 'story-scene-1.png') });
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.__inkblade.Battle.phase === 'play', null, { timeout: 10000 });
+    const one = await page.evaluate(() => { const B = window.__inkblade.Battle; return B.teams[1].f.length === 1 && B.active(1).def.name === window.__inkblade.ENEMIES[0].name; });
+    for (let i = 0; i < 15; i++) { await page.keyboard.press('KeyJ'); await sleep(80); }
+    check('desktop: story scene, then a one-on-one fight with the first enemy', one && errors.length === 0, errors.at(-1));
+    // winning a fight unlocks the next one
+    const advanced = await page.evaluate(() => { const I = window.__inkblade; I.Battle.endMatch(0); return I.Save.data.story[0] === 1 && I.Roadmap.foe(0, 1) === 1; });
+    check('desktop: winning a story fight unlocks the next enemy', advanced && errors.length === 0, errors.at(-1));
+
+    // Bosses: the fifth fight of each chapter is its boss, tapped in from the story scene; it enrages at half health.
+    await page.evaluate(() => window.__inkblade.Game.toBattle({ ch: 0, lv: 4 }));
+    await page.waitForFunction(() => window.__inkblade.Battle.phase === 'story', null, { timeout: 10000 });
+    await sleep(400);
+    await page.mouse.click(640, 300);
+    await page.waitForFunction(() => window.__inkblade.Battle.phase === 'play', null, { timeout: 10000 });
+    const bossOk = await page.evaluate(() => { const I = window.__inkblade, f = I.Battle.teams[1].f[0]; return !!(f.boss && f.boss.name === I.ENEMIES[4].name && f.size > 1); });
+    check('desktop: chapter boss leads the boss fight', bossOk && errors.length === 0, errors.at(-1));
     await page.evaluate(() => { const I = window.__inkblade, f = I.Battle.active(1); f.hp = Math.floor(f.maxHp * 0.4); });
     await page.waitForFunction(() => { const f = window.__inkblade.Battle.active(1); return !!(f.boss && f.boss.enraged); }, null, { timeout: 5000 }).catch(() => {});
     const enraged = await page.evaluate(() => { const B = window.__inkblade.Battle, f = B.active(1); return !!(f.boss && f.boss.enraged && B.bossBanner); });
     check('desktop: boss enrages at half health', enraged && errors.length === 0, errors.at(-1));
-    for (let ch = 1; ch < 7; ch++) {
-      await page.evaluate((ch) => window.__inkblade.Game.toBattle({ ch, lv: 14 }), ch);
-      await sleep(400);
-    }
-    const bosses = await page.evaluate(() => { const I = window.__inkblade; return I.BOSSES.length === 7 && new Set(I.BOSSES.map((b) => b.name)).size === 7; });
-    check('desktop: all 7 chapter bosses load', bosses && errors.length === 0, errors.at(-1));
 
-    // Backdrops: each chapter has its own painted fight stage.
+    // Every enemy: the fight starts and each of its powers fires without errors.
+    const fired = [];
+    for (let n = 0; n < 30; n++) {
+      await page.evaluate((n) => { const I = window.__inkblade; I.Game.toBattle({ ch: Math.floor(n / 5), lv: n % 5 }); I.Battle.beginFight(); }, n);
+      await page.waitForFunction(() => window.__inkblade.Battle.phase === 'play', null, { timeout: 10000 });
+      await page.evaluate(() => {
+        const B = window.__inkblade.Battle, e = B.active(1);
+        e.x = Math.min(1150, B.active(0).x + 320); e.state = 'idle';
+        e.camp.t = Object.fromEntries([...e.camp.pw].map((k) => [k, 0.01]));
+      });
+      // every timed power should go off within a couple of seconds (it retries while the enemy is busy)
+      await page.waitForFunction(() => { const e = window.__inkblade.Battle.active(1); return [...e.camp.pw].filter((k) => window.__inkblade.TIMED_POWERS.includes(k)).every((k) => e.camp.fired[k]); }, null, { timeout: 4000 }).catch(() => {});
+      const got = await page.evaluate(() => { const e = window.__inkblade.Battle.active(1), want = [...e.camp.pw].filter((k) => window.__inkblade.TIMED_POWERS.includes(k)); return { name: e.def.name, missing: want.filter((k) => !e.camp.fired[k]) }; });
+      fired.push(got);
+      if (n % 5 === 0) await page.screenshot({ path: join(SHOTS, `enemy-${n + 1}.png`) });
+    }
+    check('desktop: all 30 enemy fights run without errors', errors.length === 0, errors.at(-1));
+    const missing = fired.filter((g) => g.missing.length);
+    check('desktop: every enemy\'s timed powers fire', missing.length === 0, JSON.stringify(missing));
+
+    // Backdrops: each of the seven stages is its own painting.
     const looks = await page.evaluate(() => {
       const I = window.__inkblade;
       return [0, 1, 2, 3, 4, 5, 6].map((ch) => {
@@ -139,14 +171,17 @@ try {
         return `${Math.round(r / 1e4)},${Math.round(g / 1e4)},${Math.round(b / 1e4)}`;
       });
     });
-    check('desktop: 7 different chapter backdrops', new Set(looks).size === 7 && errors.length === 0, looks.join(' / '));
-    // Pictures for review (uploaded by CI): each chapter's boss fight on its backdrop.
-    await mkdir(SHOTS, { recursive: true });
-    for (let ch = 0; ch < 7; ch++) {
-      await page.evaluate((ch) => window.__inkblade.Game.toBattle({ ch, lv: 14 }), ch);
-      await sleep(900);
-      await page.screenshot({ path: join(SHOTS, `boss-chapter-${ch + 1}.png`) });
+    check('desktop: 7 different stage backdrops', new Set(looks).size === 7 && errors.length === 0, looks.join(' / '));
+    // Pictures for review (uploaded by CI): each chapter's story scene and roadmap.
+    for (let ch = 0; ch < 6; ch++) {
+      await page.evaluate((ch) => window.__inkblade.Game.toBattle({ ch, lv: 4 }), ch);
+      await sleep(700);
+      await page.screenshot({ path: join(SHOTS, `story-boss-${ch + 1}.png`) });
     }
+    await page.evaluate(() => { const I = window.__inkblade; I.Save.data.story = [5, 5, 2, 0, 0, 0]; I.Game.go('roadmap', 0); });
+    await sleep(300);
+    await page.screenshot({ path: join(SHOTS, 'roadmap.png') });
+    check('desktop: roadmap draws the campaign', errors.length === 0, errors.at(-1));
 
     await page.keyboard.press('KeyF'); await sleep(200);
     check('desktop: no JS errors', errors.length === 0, errors.join(' | '));

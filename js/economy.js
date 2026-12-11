@@ -25,13 +25,16 @@ const META = {
 ROSTER.forEach((d) => Object.assign(d, META[d.id]));
 const REGIONS = ['West Africa', 'East Africa', 'Central Africa', 'Southern Africa'];
 const STAGES = ['KUSHABA', 'MAJI FALLS', 'PWANI COAST', 'MLIMA PASS', 'JANGWANI', 'MSITU', 'KILELE'];
-const CHAPTERS = STAGES.length, LEVELS = 15;
+const CHAPTERS = 6, LEVELS = 5; // the story campaign: 6 chapters of 5 fights (campaign.js)
 const owns = (i) => ROSTER[i].price === 0 || Save.data.owned.includes(i);
 (function fixSave() {
   const d = Save.data;
   if (!Array.isArray(d.owned)) d.owned = [0, 1, 2];
   if (!Array.isArray(d.story)) d.story = [];
+  // version 2 is the 30-fight campaign; older saves had 7 chapters of 15 levels, so keep roughly the same share done
+  if (d.storyV !== 2) { d.story = d.story.slice(0, CHAPTERS).map((n) => Math.min(LEVELS, Math.floor((n || 0) / 3))); d.storyV = 2; }
   while (d.story.length < CHAPTERS) d.story.push(0);
+  d.story = d.story.slice(0, CHAPTERS).map((n) => clamp(n | 0, 0, LEVELS));
   if (!d.levels || typeof d.levels !== 'object') d.levels = {};
   if (!d.names || typeof d.names !== 'object') d.names = {};
   const o = d.order;
@@ -90,5 +93,5 @@ const Daily = {
     Toast.show(`+${q.reward[1]} ${q.reward[0]}`);
   },
 };
-function storyDiff(st) { return st.ch === 0 ? (st.lv < 5 ? 0 : 1) : st.ch < 3 ? 1 : 2; }
-const isBoss = (lv) => lv % 5 === 4;
+function storyDiff(st) { const n = st.ch * LEVELS + st.lv; return n < 3 ? 0 : n < 15 ? 1 : 2; }
+const isBoss = (lv) => lv === LEVELS - 1;
