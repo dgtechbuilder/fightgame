@@ -18,6 +18,7 @@ window.addEventListener('keydown', (e) => {
   Keys.down[e.code] = true;
   if ((e.code === 'KeyP' || e.code === 'Escape') && Game.scene === 'battle') Battle.togglePause();
   if (e.code === 'KeyT' && Game.scene === 'battle' && Battle.training) Battle.cycleDummy();
+  if (['Enter', 'Space', 'KeyJ'].includes(e.code) && Game.scene === 'battle' && Battle.phase === 'story' && !Battle.paused) Battle.beginFight();
   if (e.code === 'KeyF') Quality.showFps = !Quality.showFps;
   else if (e.code === 'Escape') { if (Game.scene === 'lobby' && Lobby.modal) Lobby.modal = null; else if (['shop', 'heroes', 'roadmap'].includes(Game.scene)) Game.go('lobby'); }
   if ((e.code === 'Enter' || e.code === 'Space') && Game.scene === 'title') Game.go('lobby');

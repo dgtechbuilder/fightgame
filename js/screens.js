@@ -227,37 +227,39 @@ const Roadmap = {
     this.ch = ch ?? Math.max(0, s.findIndex((n, k) => n < LEVELS && this.unlocked(k)));
   },
   unlocked(ch) { return ch === 0 || Save.data.story[ch - 1] >= LEVELS; },
-  foe(ch, lv) { return isBoss(lv) ? bossIndex(ch) : (ch * 4 + lv * 5) % ROSTER.length; },
+  foe(ch, lv) { return campN(ch, lv); }, // index into ENEMIES (campaign.js)
   update(dt) { this.t += dt; },
   draw(c) {
     UI.reset();
-    const ch = this.ch, done = Save.data.story[ch], pts = MAPS[ch % 3];
+    const ch = this.ch, done = Save.data.story[ch], pts = [0, 4, 8, 11, 14].map((k) => MAPS[ch % 3][k]);
     c.drawImage(chapterBG(ch), 0, 0);
     if (CH_TINT[ch]) { c.fillStyle = CH_TINT[ch]; c.fillRect(0, 0, W, H); }
     fbegin(c);
     // path
     c.lineCap = 'round'; c.lineJoin = 'round';
-    [['rgba(70,45,20,0.55)', 16], ['rgba(214,170,100,0.55)', 9]].forEach(([col, lw]) => { c.strokeStyle = col; c.lineWidth = lw; c.beginPath(); pts.forEach(([x, y], k) => (k ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke(); });
+    [['rgba(70,45,20,0.55)', 16], ['rgba(214,170,100,0.55)', 9]].forEach(([col, lw]) => { c.strokeStyle = col; c.lineWidth = lw; c.beginPath(); MAPS[ch % 3].forEach(([x, y], k) => (k ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke(); });
     pts.forEach(([x, y], lv) => {
-      const boss = isBoss(lv), state = lv < done ? 'done' : lv === done ? 'next' : 'locked', r = 20, foe = this.foe(ch, lv);
+      const boss = isBoss(lv), state = lv < done ? 'done' : lv === done ? 'next' : 'locked', r = boss ? 26 : 22, foe = this.foe(ch, lv);
       if (state === 'next') { c.beginPath(); c.arc(x, y, r + 5 + Math.sin(this.t * 5) * 1.5, 0, TAU); c.fillStyle = 'rgba(255,200,60,0.45)'; c.fill(); }
       c.beginPath(); c.arc(x, y, r + 2, 0, TAU); c.fillStyle = state === 'locked' ? '#2b2b2b' : '#e0a020'; c.fill();
-      circleImg(c, portraitThumb(foe, state === 'locked'), x, y, r);
+      circleImg(c, enemyThumb(foe, state === 'locked'), x, y, r);
       c.beginPath(); c.arc(x, y, r, 0, TAU); c.lineWidth = 1.2; c.strokeStyle = 'rgba(0,0,0,0.6)'; c.stroke();
       if (state === 'done') { c.beginPath(); c.arc(x + 14, y - 14, 6.5, 0, TAU); c.fillStyle = '#1fa51b'; c.fill(); c.strokeStyle = '#ffffff'; c.lineWidth = 1.8; c.beginPath(); c.moveTo(x + 11, y - 14); c.lineTo(x + 13.5, y - 11.5); c.lineTo(x + 17.5, y - 17); c.stroke(); }
       if (boss) {
         giftIcon(c, x + 22, y - 4, 0.75);
-        rrect(c, x - 27, y + 23, 54, 18, 2); c.fillStyle = '#2b2b2b'; c.fill(); c.lineWidth = 1; c.strokeStyle = '#d8d8d8'; c.stroke();
-        label(c, 'Boss', x, y + 33, 11, { font: OJ, ls: 1, shadow: false });
-      } else label(c, `${ch + 1}-${lv + 1}`, x, y + 28, 11, { font: OJ, ls: 2, stroke: '#1a1a1a', lw: 3 });
-      if (state !== 'locked') fhitC(x, y, 26, () => { Sound.play('ui'); Game.toBattle({ ch, lv }); });
+        rrect(c, x - 27, y + 29, 54, 18, 2); c.fillStyle = '#2b2b2b'; c.fill(); c.lineWidth = 1; c.strokeStyle = '#d8d8d8'; c.stroke();
+        label(c, 'Boss', x, y + 39, 11, { font: OJ, ls: 1, shadow: false });
+      } else label(c, `${ch + 1}-${lv + 1}`, x, y + 30, 11, { font: OJ, ls: 2, stroke: '#1a1a1a', lw: 3 });
+      // the enemy's name beside an unlocked node
+      if (state !== 'locked') label(c, ENEMIES[foe].name, x + (x > 437 ? -r - 8 : r + 8), y - 2, 9, { font: OJ, ls: 1, align: x > 437 ? 'right' : 'left', stroke: '#1a1a1a', lw: 3 });
+      if (state !== 'locked') fhitC(x, y, 30, () => { Sound.play('ui'); Game.toBattle({ ch, lv }); });
       else fhitC(x, y, 22, () => Toast.show(`Clear ${ch + 1}-${done + 1} first`));
     });
     // chapter selector
     for (let k = 0; k < CHAPTERS; k++) {
       const x = 503 + k * 55, y = 352, open = this.unlocked(k), on = k === ch;
       c.beginPath(); c.arc(x, y, 22, 0, TAU); c.fillStyle = open ? '#3a2410' : '#3c3c3c'; c.fill();
-      if (open) circleImg(c, portraitThumb(this.foe(k, 14)), x, y, 19);
+      if (open) circleImg(c, enemyThumb(this.foe(k, LEVELS - 1)), x, y, 19);
       else { c.beginPath(); c.arc(x, y, 19, 0, TAU); c.fillStyle = '#5a5a5a'; c.fill(); lockIcon(c, x, y + 1, 1.2); }
       c.beginPath(); c.arc(x, y, 21, 0, TAU); c.lineWidth = on ? 2.6 : 1.4; c.strokeStyle = on ? '#ffb02a' : open ? '#a86a20' : '#9a9a9a'; c.stroke();
       [-1, 1].forEach((s) => { c.beginPath(); c.moveTo(x + s * 13, y - 15); c.lineTo(x + s * 20, y - 26); c.lineTo(x + s * 18, y - 12); c.closePath(); c.fillStyle = open ? '#d9c7a0' : '#8a8a8a'; c.fill(); });
@@ -266,7 +268,7 @@ const Roadmap = {
     }
     backBtn(c, 41, 24, () => { Sound.play('ui'); Game.go('lobby'); });
     screenTitle(c, 'STORY MODE', 80, 38);
-    label(c, STAGES[ch], 80, 60, 10, { font: OJ, ls: 2, align: 'left', color: '#ffd36b' });
+    label(c, `CHAPTER ${ch + 1}: ${CAMPAIGN[ch].name}`, 80, 60, 10, { font: OJ, ls: 2, align: 'left', color: '#ffd36b' });
     currencyBar(c, 540);
     fend(c);
   },
@@ -414,6 +416,6 @@ const Lobby = {
     row(218, 'Effects', Quality.label(), () => { Quality.cycle(); Sound.play('ui'); });
     creamBox(c, 257, 272, 360, 60, 0.8);
     label(c, `Wins ${Save.data.wins}   ·   Best combo ${Save.data.best} hits`, 437, 290, 12, { color: '#1a1208', shadow: false });
-    label(c, `Story: ${Save.data.story.reduce((a, b) => a + b, 0)} of ${CHAPTERS * LEVELS} levels cleared`, 437, 312, 12, { color: '#1a1208', shadow: false });
+    label(c, `Story: ${Save.data.story.reduce((a, b) => a + b, 0)} of ${CHAPTERS * LEVELS} fights won`, 437, 312, 12, { color: '#1a1208', shadow: false });
   },
 };

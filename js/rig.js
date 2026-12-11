@@ -136,6 +136,8 @@ function drawPattern(c, type, col, ox, oy, S) {
     const cx = ox, cy = oy - 40 * S;
     for (let i = 0; i < 10; i++) { const a = i * TAU / 10; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.cos(a) * 160 * S, cy + Math.sin(a) * 160 * S); c.stroke(); }
     for (let r = 14; r < 160; r += 16) { c.beginPath(); for (let i = 0; i <= 10; i++) { const a = i * TAU / 10; c.lineTo(cx + Math.cos(a) * r * S, cy + Math.sin(a) * r * S); } c.stroke(); }
+  } else if (type === 'braid') { // officer's coat: gold frogging and buttons
+    for (let y = oy - 95 * S; y < oy - 5 * S; y += 15 * S) { c.fillRect(ox - 20 * S, y, 40 * S, 3 * S); c.beginPath(); c.arc(ox - 24 * S, y + 1.5 * S, 3 * S, 0, TAU); c.arc(ox + 24 * S, y + 1.5 * S, 3 * S, 0, TAU); c.fill(); }
   } else if (type === 'snow') {
     let row = 0;
     for (let y = y0; y < y1; y += 14 * S, row++) for (let x = x0 + (row % 2) * 9 * S; x < x1; x += 18 * S) {
@@ -388,6 +390,36 @@ function drawHead(c, L, hx, hy, r, facing, tilt, t, sw, part, E, mood) {
       c.globalCompositeOperation = 'source-over';
       break;
     }
+    case 'pith': { // colonial pith helmet
+      c.beginPath(); c.ellipse(0, -r * 0.48, r * 1.42, r * 0.22, 0, 0, TAU); fillInk(shade(L.accColor, -0.08), 2.5);
+      c.beginPath(); c.ellipse(0, -r * 0.55, r * 1.02, r * 0.88, 0, Math.PI, TAU); c.closePath(); fillInk(L.accColor, 2.5);
+      c.strokeStyle = shade(L.accColor, -0.35); c.lineWidth = 3 * k; c.beginPath(); c.moveTo(-r * 0.98, -r * 0.7); c.lineTo(r * 0.98, -r * 0.7); c.stroke();
+      break;
+    }
+    case 'tricorn': {
+      c.beginPath(); c.moveTo(-r * 1.35, -r * 0.5); c.lineTo(-r * 0.95, -r * 1.3); c.quadraticCurveTo(-r * 0.4, -r * 0.95, 0, -r * 1.12); c.quadraticCurveTo(r * 0.5, -r * 1.0, r * 1.05, -r * 1.35);
+      c.lineTo(r * 1.4, -r * 0.48); c.quadraticCurveTo(0, -r * 0.82, -r * 1.35, -r * 0.5); c.closePath(); fillInk(L.accColor, 2.5);
+      c.strokeStyle = '#d4a640'; c.lineWidth = 2 * k; c.beginPath(); c.moveTo(-r * 1.25, -r * 0.56); c.quadraticCurveTo(0, -r * 0.86, r * 1.3, -r * 0.54); c.stroke();
+      break;
+    }
+    case 'morion': { // crested steel helmet
+      c.beginPath(); c.ellipse(0, -r * 0.6, r * 0.98, r * 0.8, 0, Math.PI, TAU); c.closePath(); fillInk(L.accColor, 2.5);
+      c.beginPath(); c.moveTo(-r * 0.7, -r * 0.95); c.quadraticCurveTo(0, -r * 2.05, r * 0.7, -r * 0.95); c.closePath(); fillInk(shade(L.accColor, -0.1), 2.5);
+      c.beginPath(); c.moveTo(-r * 1.55, -r * 1.0); c.quadraticCurveTo(0, -r * 0.2, r * 1.55, -r * 1.0); c.quadraticCurveTo(0, -r * 0.5, -r * 1.55, -r * 1.0); c.closePath(); fillInk(L.accColor, 2.5);
+      break;
+    }
+    case 'kepi': { // military cap with a visor
+      c.beginPath(); c.moveTo(-r * 0.98, -r * 0.42); c.lineTo(-r * 0.86, -r * 1.42); c.lineTo(r * 0.72, -r * 1.32); c.lineTo(r * 0.98, -r * 0.42); c.closePath(); fillInk(L.accColor, 2.5);
+      c.beginPath(); c.moveTo(r * 0.9, -r * 0.48); c.lineTo(r * 1.55, -r * 0.3); c.lineTo(r * 0.85, -r * 0.3); c.closePath(); fillInk('#1a1a1a', 2);
+      c.strokeStyle = '#d4a640'; c.lineWidth = 2.5 * k; c.beginPath(); c.moveTo(-r * 0.95, -r * 0.6); c.lineTo(r * 0.95, -r * 0.6); c.stroke();
+      break;
+    }
+    case 'tophat': {
+      c.beginPath(); c.ellipse(0, -r * 0.6, r * 1.3, r * 0.2, 0, 0, TAU); fillInk(L.accColor, 2.5);
+      c.beginPath(); c.rect(-r * 0.75, -r * 2.05, r * 1.5, r * 1.45); fillInk(L.accColor, 2.5);
+      c.fillStyle = '#7a1a1a'; c.fillRect(-r * 0.72, -r * 0.95, r * 1.44, r * 0.22);
+      break;
+    }
     case 'ofuda': {
       const sway = Math.sin(t * 2.2) * 0.08 + sw * 0.01;
       c.save(); c.translate(r * 0.62, -r * 0.62); c.rotate(-sway);
@@ -401,7 +433,7 @@ function drawHead(c, L, hx, hy, r, facing, tilt, t, sw, part, E, mood) {
   }
   c.restore();
 }
-const WEAPON_LEN = { odachi: 118, katana: 92, club: 82, sickle: 62, staff: 112, spear: 112, axe: 74, oshe: 70 };
+const WEAPON_LEN = { odachi: 118, katana: 92, saber: 88, club: 82, sickle: 62, staff: 112, spear: 112, axe: 74, oshe: 70, musket: 110, whip: 96 };
 function weaponPoints(sk, L) {
   const d = [Math.sin(sk.w) * sk.facing, Math.cos(sk.w)], h = sk.hF, S = sk.S;
   const len = WEAPON_LEN[L.weapon] || 30;
@@ -412,8 +444,8 @@ function drawWeapon(c, sk, L, E, glow) {
   const d = [Math.sin(sk.w) * f, Math.cos(sk.w)], n = [-d[1], d[0]];
   const Pp = (k, side = 0) => [h[0] + d[0] * k * S + n[0] * side * S, h[1] + d[1] * k * S + n[1] * side * S];
   switch (L.weapon) {
-    case 'katana': case 'odachi': {
-      const len = L.weapon === 'odachi' ? 118 : 92;
+    case 'katana': case 'odachi': case 'saber': {
+      const len = WEAPON_LEN[L.weapon];
       if (glow) { c.save(); c.globalCompositeOperation = 'lighter'; c.strokeStyle = rgba(E.main, 0.45); c.lineWidth = 12 * S; c.lineCap = 'round'; c.beginPath(); c.moveTo(...Pp(10)); c.lineTo(...Pp(len)); c.stroke(); c.restore(); }
       stroke2(c, [Pp(-14), Pp(6)], 5 * S, L.hilt || '#222', S);
       c.beginPath(); c.moveTo(...Pp(8, -3)); c.lineTo(...Pp(len - 10, -2.2)); c.lineTo(...Pp(len, 0)); c.lineTo(...Pp(len - 4, 2.2)); c.lineTo(...Pp(8, 2.6)); c.closePath();
@@ -467,6 +499,20 @@ function drawWeapon(c, sk, L, E, glow) {
         c.fillStyle = L.blade; c.fill(); c.lineWidth = 2.2 * S; c.strokeStyle = INK; c.stroke();
       });
       if (glow) { c.save(); c.globalCompositeOperation = 'lighter'; c.fillStyle = rgba(E.main, 0.4); c.beginPath(); c.arc(...Pp(top - 4), 22 * S, 0, TAU); c.fill(); c.restore(); }
+      break;
+    }
+    case 'musket': {
+      if (glow) { c.save(); c.globalCompositeOperation = 'lighter'; c.fillStyle = rgba(E.main, 0.5); c.beginPath(); c.arc(...Pp(100), 14 * S, 0, TAU); c.fill(); c.restore(); }
+      stroke2(c, [Pp(-34), Pp(14)], 9 * S, L.hilt || '#5a3a1a', S);
+      stroke2(c, [Pp(8), Pp(100)], 4 * S, L.blade || '#6a6e76', S);
+      stroke2(c, [Pp(98, 2), Pp(114, 2)], 2 * S, '#d0d4d8', S);
+      break;
+    }
+    case 'whip': {
+      stroke2(c, [Pp(-8), Pp(20)], 5 * S, L.hilt || '#3a2a1a', S);
+      c.beginPath(); c.moveTo(...Pp(20)); c.quadraticCurveTo(...Pp(58, 20), ...Pp(96, -6));
+      c.lineCap = 'round'; c.lineWidth = 4.5 * S; c.strokeStyle = INK; c.stroke(); c.lineWidth = 2.4 * S; c.strokeStyle = L.blade || '#3a2a1a'; c.stroke();
+      if (glow) { c.save(); c.globalCompositeOperation = 'lighter'; c.strokeStyle = rgba(E.main, 0.45); c.lineWidth = 9 * S; c.stroke(); c.restore(); }
       break;
     }
     case 'sickle': {

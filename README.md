@@ -11,7 +11,7 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
   - **Lobby**: your three heroes on rings (click one to make them lead), gems and coins, settings (name, sound, foe difficulty, effects quality), Daily Quest, Shop, Special Offer, Remove Ads, Heroes, Roadmap, Training (T) and Start.
   - **Heroes**: pick heroes for team slots 1 to 3, filter by region, see Damage, HP, Speed and Breath, buy locked heroes and upgrade levels with coins.
   - **Shop**: Packs (heroes), Gems, Coins and Chests.
-  - **Story roadmap**: 7 chapters of 15 levels with bosses every fifth level; clearing a chapter unlocks the next.
+  - **Story campaign**: 30 one-on-one fights across 6 chapters, each against a different enemy with its own story scene, powers and fighting style; the fifth fight of each chapter is its boss, and clearing a chapter unlocks the next.
   - **Pause**: rename yourself and the fighters on screen, Resume, Quit and Help.
   - **Economy is local mock state**: coins and gems live in `localStorage`. Gem packs, the special offer and Remove Ads are demo purchases that never take payment.
 - **Battle**: a night pond arena with water reflections, fireflies and mist. Two teams of three fight with tag-ins. Resting fighters slowly recover health, and the match ends when one whole team is knocked out, or after 180 seconds, when the team with more total health left wins.
@@ -35,7 +35,15 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
 - **Cast** (all original):
   - Heroes from African history (free): Mekatilili wa Menza of the Giriama (wind, staff), Queen Nzinga of Ndongo (sun, axe), Shaka of the Zulu (fire, iklwa spear)
   - African mythology (shop): Sango, Yoruba orisha of thunder (double axe oshe), Mami Wata, the water spirit (staff), Anansi, the Akan spider trickster (shadow, claws)
-  - Story bosses from African folklore: Adze, Mamlambo, Popobawa, Ninki Nanka, Grootslang, Kishi and Impundulu, one per chapter
+  - Story campaign (`js/campaign.js`), from the slave trade to the end of empire:
+    1. The Chained Coast: Chain Raider, The Overseer, Ship Captain, Fort Governor, boss Captain of the Fort (Mombasa, 1593)
+    2. Queen Against Empire (Nzinga, 1620s to 1650s): Conquistador, Musketeer, Slave Broker, Iron Captain, boss Governor of Luanda
+    3. The Scramble (1884 to 1908): The Map-Maker, Ivory Hunter, Company Agent, Rubber Enforcer, boss The Rubber King
+    4. Resistance Rises: Tax Collector (Hut Tax War, 1898), Maxim Gunner, Imperial Officer (Maji Maji, 1905), District Commissioner (Giriama, 1913), boss The Invading General (Adwa, 1896)
+    5. Spirits of the Land: Adze, Popobawa, Tokoloshe, Ninki Nanka, boss Grootslang
+    6. The Last Stand: Diamond Magnate, Pass-Law Enforcer, Soldier of Fortune, Impundulu, boss The Hollow Emperor
+  - Enemies are invaders, slavers, colonial officials and folklore spirits written as archetypes; none is a named real person, and no African people is cast as the enemy
+  - Powers: chains (slow), drain, volleys, cannon fire, lightning, armor, shield wall, lifesteal, haste, blink, poison, regeneration, ground quake, darkness and fury. Styles: rusher, brute, sniper, turtle, trickster and duelist
   - Every fight is on one of the seven African stages (Kushaba, Maji Falls, Pwani Coast, Mlima Pass, Jangwani, Msitu, Kilele). Looks use African hair (afro, braids, locs), gele headwraps, crowns, feathers, beads, cowries, and kente, kitenge, shuka and scale patterns.
   - Kids: Amani (fire) and Jabari (water), drawn from Dean's illustrations in `assets/fighters/`. They are image sprites animated with lean, bob and tilt rather than the procedural rig. Names, elements and skills are placeholders.
 - **Power-ups** drop onto the stage during fights (`js/powerups.js`): Baobab Fruit (heal), Cowrie Shells (+50 energy), and for 7 seconds Maasai Shield (40% less damage), Talking Drum (25% faster) and Spirit Mask (30% harder hits). Whichever fighter touches it first gets it.
@@ -60,7 +68,7 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
 
 ## Testing
 
-`tests/smoke.mjs` plays the game in headless Chromium and fails on any JS error. It walks every screen, plays versus on Hard (attacks, skills, dash, guard, tag), forces a time-out, runs training, a power-up pickup, every fighter on the Heroes screen and a story boss level, then plays a battle on an iPhone-sized touch screen using the on-screen stick and attack button. GitHub Actions runs it on every push and pull request (`.github/workflows/smoke.yml`).
+`tests/smoke.mjs` plays the game in headless Chromium and fails on any JS error. It walks every screen, plays versus on Hard (attacks, skills, dash, guard, tag), forces a time-out, runs training, a power-up pickup, every fighter on the Heroes screen, the story scene and one-on-one campaign fights (all 30 enemies and their powers, a boss enrage), then plays a battle on an iPhone-sized touch screen using the on-screen stick and attack button. GitHub Actions runs it on every push and pull request (`.github/workflows/smoke.yml`).
 
 To run it yourself:
 
@@ -96,6 +104,7 @@ The game is split into plain scripts in `js/`, loaded in order by `index.html`. 
 | `js/economy.js` | profile, roster stats and the mock economy (local only, no real payments) |
 | `js/menus.js` | Figma-unit drawing helpers and menu backgrounds |
 | `js/screens.js` | `Title`, `Shop`, `Heroes`, `Roadmap` and `Lobby` |
-| `js/story.js` | story mode bosses (one per chapter, title card, enrage at half health) and the seven chapter fight backdrops |
+| `js/story.js` | boss title card and enrage at half health, and the seven painted fight backdrops |
+| `js/campaign.js` | the story campaign: 6 chapters, 30 enemies with stories, powers and fighting styles, the story scene before each fight |
 | `js/powerups.js` | African power-ups that drop onto the stage: spawning, pickup, timed effects and their drawn icons |
 | `js/main.js` | scene switching, the main loop, the `window.__inkblade` test hook and boot |

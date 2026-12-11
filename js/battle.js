@@ -10,25 +10,19 @@ const Battle = {
     this.order = order.slice(); this.stage = stage; this.help = false;
     // foes are the roster fighters not on the player's team; story levels force the map node's fighter to lead
     const pool = ROSTER.map((d, i) => i).filter((i) => !order.includes(i));
-    let foes = shuffle(pool).slice(0, 3);
-    if (stage) { const lead = Roadmap.foe(stage.ch, stage.lv); foes = [lead].concat(shuffle(pool.filter((i) => i !== lead))).slice(0, 3); }
+    const foes = shuffle(pool).slice(0, 3);
     const mk = (idx, team) => ({ f: idx.map((i) => new Fighter(ROSTER[i], team)), active: 0, swapCd: 0 });
     this.teams = [mk(order, 0), mk(foes, 1)];
-    // boss levels: the chapter's boss leads the foe team (story.js)
-    const boss = stage && isBoss(stage.lv);
-    if (boss) this.teams[1].f[0] = makeBoss(stage.ch, 1);
-    // every fight happens on one of the seven African stages (story: the chapter's own; versus/training: a random one)
-    this.bgCh = stage ? stage.ch : Math.floor(Math.random() * STAGES.length); stageBG(this.bgCh);
-    this.pu = null; this.bossBanner = null; this.introLen = boss ? BOSS_INTRO : 0.9;
+    // versus and training happen on a random one of the seven African stages
+    this.bgCh = Math.floor(Math.random() * STAGES.length); stageBG(this.bgCh);
+    this.pu = null; this.bossBanner = null; this.introLen = 0.9; this.campN = -1;
     this.teams[0].f.forEach((f, k) => { const st = heroStats(order[k]); f.pow = st.pow; f.breath = st.breathK; f.maxHp = f.hp = f.hpShow = st.hp; });
-    if (stage) {
-      const m = 0.8 + stage.ch * 0.12 + stage.lv * 0.02, hm = m * (isBoss(stage.lv) ? 1.3 : 1);
-      this.teams[1].f.forEach((f) => { f.pow = m * (f.boss ? 1.1 : 1); f.maxHp = f.hp = f.hpShow = Math.round(f.def.hp * hm * (f.boss ? 1.25 : 1)); });
-    }
     this.diff = diff; this.dmgMul = [0.75, 1, 1.18][diff];
     this.ai = new AI(diff);
+    // story: one enemy from the campaign, with its own stage, powers and style (campaign.js)
+    if (stage) setupCampaignFight(this, stage);
     this.proj = []; this.strikes = [];
-    this.phase = 'intro'; this.pt = 0; this.time = 0; this.hitstop = 0; this.shake = 0; this.slow = 0; this.flash = 0;
+    this.phase = stage ? 'story' : 'intro'; this.pt = 0; this.time = 0; this.hitstop = 0; this.shake = 0; this.slow = 0; this.flash = 0;
     this.cine = null; this.ultBanner = null; this.koBanner = null; this.cam = { z: 1, x: W / 2, y: H / 2 };
     this.combo = { n: 0, t: 0, moves: [], rank: 0, dmg: 0 }; this.maxCombo = 0; this.paused = false; this.result = null;
     this.comboName = null; this.comboRank = null; this.punch = 0; this.punchX = W / 2; this.punchY = H / 2; this.hurtVig = 0;
@@ -39,7 +33,9 @@ const Battle = {
   },
   active(t) { const T = this.teams[t]; return T.f[T.active]; },
   opp(f) { return this.active(1 - f.team); },
-  reserves(t) { const T = this.teams[t]; return [0, 1, 2].filter((i) => i !== T.active); },
+  reserves(t) { const T = this.teams[t]; return [0, 1, 2].filter((i) => i !== T.active && i < T.f.length); },
+  // story scene -> fight: the intro and FIGHT banner play as usual
+  beginFight() { if (this.phase !== 'story') return; this.phase = 'intro'; this.pt = 0; Sound.play('ui'); },
   togglePause() { if (this.phase === 'end') return; this.paused = !this.paused; this.help = false; Sound.play('ui'); },
   trySwap(t, ri) {
     const T = this.teams[t], cur = T.f[T.active], idx = this.reserves(t)[ri];
@@ -143,8 +139,9 @@ const Battle = {
     }
     // light damage scaling on long combos keeps juggles from running away
     const scale = Math.max(0.55, 1 - Math.max(0, def.comboHits - 5) * 0.04);
-    const dmg = Math.max(1, Math.round(h.dmg * scale * att.pow * (att.team === 1 ? this.dmgMul : 1) * puDamage(att, def) * rand(0.92, 1.08)));
+    const dmg = Math.max(1, Math.round(h.dmg * scale * att.pow * (att.team === 1 ? this.dmgMul : 1) * puDamage(att, def) * campDamage(att, def) * rand(0.92, 1.08)));
     def.hp = Math.max(this.training ? 1 : 0, def.hp - dmg); def.hitFlash = 0.1; def.comboHits++; def.lastHit = this.time;
+    campaignOnHit(this, att, def, dmg, h);
     if (att.team === 0) this.combo.dmg += dmg;
     if (def.action && def.action.kind === 'ult') { /* super armor during ult */ } else { def.action = null; def.trail.length = 0; }
     const dir = h.dir || (h.aoe ? Math.sign(def.x - att.x) || att.facing : att.facing);
@@ -303,7 +300,7 @@ const Battle = {
       if (T.swapCd > 0) T.swapCd -= dt;
       T.f.forEach((f, i) => { if (i !== T.active && f.hp > 0) { f.hp = Math.min(f.maxHp, f.hp + 10 * dt); f.hpShow = Math.max(f.hpShow, f.hp); f.anim += dt; for (let k = 0; k < 4; k++) if (f.cd[k] > 0) f.cd[k] -= dt; } });
     }
-    if (play) updateBosses(this, dt);
+    if (play) { updateBosses(this, dt); campaignTick(this, dt); }
     updatePowerups(this, dt);
     if (this.combo.t > 0) {
       this.combo.t -= dt;
@@ -444,7 +441,7 @@ const Battle = {
     this.drawGuard(c, f);
     if (f.inv > 0 && f.state === 'idle' && Math.floor(f.inv * 20) % 2) { c.save(); c.globalAlpha = 0.25; c.globalCompositeOperation = 'lighter'; renderFighter(c, f, { noFlash: true }); c.restore(); }
     f.hitFlash = flash;
-    drawBuff(c, f, this.time);
+    drawBuff(c, f, this.time); drawCampMarks(c, f, this.time);
     if (flash > 0) { c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.9; renderFighter(c, f, { noFlash: true }); c.restore(); }
   },
   // Guard shield in front of a guarding fighter, and a small guard meter under anyone whose guard is not full.
@@ -509,10 +506,12 @@ const Battle = {
       const g = c.createRadialGradient(W / 2, H / 2, 260, W / 2, H / 2, 760); g.addColorStop(0, 'rgba(255,30,20,0)'); g.addColorStop(1, `rgba(255,30,20,${0.55 * this.hurtVig})`);
       c.fillStyle = g; c.fillRect(0, 0, W, H);
     }
+    drawCampaignOverlay(c, this);
     this.drawHUD(c);
     this.drawClock(c);
-    if (this.phase !== 'end') this.drawControls(c);
+    if (this.phase !== 'end' && this.phase !== 'story') this.drawControls(c);
     this.drawBanners(c);
+    if (this.phase === 'story' && !this.paused) drawStoryCard(c, this);
     if (this.paused) this.drawPause(c);
     if (this.phase === 'end' && this.result.shown) this.drawResult(c);
   },
@@ -826,6 +825,7 @@ const Battle = {
     const m = Math.floor(r.time / 60), s = Math.floor(r.time % 60);
     text(c, `${r.timeout ? 'TIME OUT' : 'TIME'} ${m}:${String(s).padStart(2, '0')}     BEST COMBO ${r.combo}     WINS ${Save.data.wins}`, W / 2, 282, 28, '#ffffff');
     text(c, `+${r.coins} COINS${r.gems ? `    +${r.gems} GEMS` : ''}`, W / 2, 326, 26, '#ffd23a');
+    if (this.campN >= 0) text(c, campaignResultLine(this), W / 2, 238, 24, '#ffe9b0');
     const st = this.stage;
     if (st) {
       const next = r.win ? (st.lv < LEVELS - 1 ? { ch: st.ch, lv: st.lv + 1 } : st.ch < CHAPTERS - 1 ? { ch: st.ch + 1, lv: 0 } : null) : null;
