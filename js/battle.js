@@ -2,6 +2,10 @@
 // Classic script (not a module): top-level names are shared with the other js/ files, loaded in order by index.html.
 'use strict';
 // ============================================================== battle
+// Battle camera: zoom when the fighters are close (zNear) and far apart (zFar). Above 1 so there is room to pan.
+const CAM = { zNear: 1.13, zFar: 1.04 };
+// Body spacing between the two fighters on the field (see Battle.separate).
+const BODY = { gap: 128, overY: 150, snap: 22, ease: 22 };
 const Battle = {
   init(order, diff, stage = null, mode = 'versus') {
     FX.clear(); Buf.clear();
@@ -14,7 +18,7 @@ const Battle = {
     const mk = (idx, team) => ({ f: idx.map((i) => new Fighter(ROSTER[i], team)), active: 0, swapCd: 0 });
     this.teams = [mk(order, 0), mk(foes, 1)];
     // versus and training happen on a random one of the seven African stages
-    this.bgCh = Math.floor(Math.random() * STAGES.length); stageBG(this.bgCh);
+    this.bgCh = Math.floor(Math.random() * STAGES.length); stageBG(this.bgCh); stageLayers(this.bgCh);
     this.pu = null; this.bossBanner = null; this.introLen = 0.9; this.campN = -1;
     this.teams[0].f.forEach((f, k) => { const st = heroStats(order[k]); f.pow = st.pow; f.breath = st.breathK; f.maxHp = f.hp = f.hpShow = st.hp; });
     this.diff = diff; this.dmgMul = [0.75, 1, 1.18][diff];
@@ -59,6 +63,30 @@ const Battle = {
   },
   resetCombo() { if (this.combo.dmg > 0) this.lastComboDmg = this.combo.dmg; this.combo.n = 0; this.combo.t = 0; this.combo.moves = []; this.combo.rank = 0; this.combo.dmg = 0; },
   cycleDummy() { this.dummy = (this.dummy + 1) % DUMMY_MODES.length; Sound.play('ui'); },
+  // Body spacing: fighters keep a natural gap (BODY.gap, scaled for big bosses) so weapons land at reach and nobody
+  // stands inside or on top of the other. Dashes, rushes and ultimates may pass through; once they end, the
+  // overlap is pushed out over a few frames rather than snapped. Against a wall the free fighter takes the whole push.
+  separate(a, b, dt) {
+    if (!a.onField || !b.onField || a.state === 'ko' || b.state === 'ko' || a.passThrough || b.passThrough) return;
+    if (Math.abs(a.y - b.y) >= BODY.overY) return; // high enough to jump over
+    const minD = BODY.gap * ((a.size || 1) + (b.size || 1)) / 2, dx = b.x - a.x, ad = Math.abs(dx);
+    if (ad >= minD) return;
+    const s = dx > 0 ? 1 : dx < 0 ? -1 : (a.facing > 0 ? 1 : -1), over = minD - ad;
+    const push = over <= BODY.snap ? over : Math.max(BODY.snap, over * Math.min(1, dt * BODY.ease));
+    const ax = clamp(a.x - push / 2 * s, LEFT, RIGHT), bx = clamp(b.x + push / 2 * s, LEFT, RIGHT);
+    const lostA = push / 2 - Math.abs(a.x - ax), lostB = push / 2 - Math.abs(b.x - bx); // what a wall swallowed
+    a.x = ax; b.x = bx;
+    if (lostA > 0.01) b.x = clamp(b.x + lostA * s, LEFT, RIGHT);
+    if (lostB > 0.01) a.x = clamp(a.x - lostB * s, LEFT, RIGHT);
+  },
+  // Where the camera wants to be with no hit punch-in or ultimate: centred on the fighters, closer when they are near.
+  camFrame() {
+    const fs = [this.active(0), this.active(1)].filter((f) => f && f.onField);
+    if (!fs.length) return { x: W / 2, y: H / 2, z: CAM.zFar };
+    const xs = fs.map((f) => f.x), mid = (Math.min(...xs) + Math.max(...xs)) / 2, gap = Math.max(...xs) - Math.min(...xs);
+    const z = lerp(CAM.zNear, CAM.zFar, clamp((gap - 240) / 560, 0, 1)), top = Math.max(...fs.map((f) => f.y));
+    return { x: mid, y: H / 2 - Math.min(top, 320) * 0.22, z };
+  },
   attackBox(f, h) {
     const o = this.opp(f);
     if (h.arc) {
@@ -246,10 +274,14 @@ const Battle = {
     if (this.hurtVig > 0) this.hurtVig -= dt;
     const C = this.cine;
     // impact "punch-in": a quick zoom toward the hit that eases back out
-    const pz = this.punch, cz = C ? 1.16 : 1 + pz;
-    const cx = C ? clamp(C.f.x, W / 2 / cz, W - W / 2 / cz) : clamp(lerp(W / 2, this.punchX, Math.min(1, pz * 6)), W / 2 / cz, W - W / 2 / cz);
-    const cy = C ? clamp(GROUND - 140, H / 2 / cz, H - H / 2 / cz) : clamp(lerp(H / 2, this.punchY, Math.min(1, pz * 6)), H / 2 / cz, H - H / 2 / cz);
-    const ck = Math.min(1, dt * (pz > 0.01 ? 18 : 7)); this.cam.z = lerp(this.cam.z, cz, ck); this.cam.x = lerp(this.cam.x, cx, ck); this.cam.y = lerp(this.cam.y, cy, ck);
+    // the camera follows the fighters: it frames the pair, zooms in a little when they are close and lifts for jumps,
+    // which is what lets the stage layers slide past each other (parallax)
+    const pz = this.punch, fr = this.camFrame(), cz = C ? Math.max(1.16, fr.z) : fr.z + pz;
+    const cx = C ? clamp(C.f.x, W / 2 / cz, W - W / 2 / cz) : clamp(lerp(fr.x, this.punchX, Math.min(1, pz * 6)), W / 2 / cz, W - W / 2 / cz);
+    const cy = C ? clamp(GROUND - 140, H / 2 / cz, H - H / 2 / cz) : clamp(lerp(fr.y, this.punchY, Math.min(1, pz * 6)), H / 2 / cz, H - H / 2 / cz);
+    const ck = Math.min(1, dt * (pz > 0.01 ? 18 : C ? 7 : 4.5)); this.cam.z = lerp(this.cam.z, cz, ck);
+    // keep the view inside the stage even while the zoom is still catching up
+    this.cam.x = clamp(lerp(this.cam.x, cx, ck), W / 2 / this.cam.z, W - W / 2 / this.cam.z); this.cam.y = clamp(lerp(this.cam.y, cy, ck), H / 2 / this.cam.z, H - H / 2 / this.cam.z);
     if (this.hitstop <= 0 && this.punch > 0) this.punch = Math.max(0, this.punch - dt * 0.35);
     if (this.hitstop > 0) { this.hitstop -= dt; FX.update(dt * 0.25); return; }
     if (this.slow > 0) { this.slow -= dt; dt *= 0.35; }
@@ -290,11 +322,7 @@ const Battle = {
       f.update(dt, this.phase === 'end' ? blankInput() : I[t], A[1 - t], this);
     }
     // body separation
-    const [a, b] = A;
-    if (a.onField && b.onField && a.state !== 'ko' && b.state !== 'ko' && !a.passThrough && !b.passThrough && Math.abs(a.y - b.y) < 140) {
-      const dx = b.x - a.x, ad = Math.abs(dx), minD = 48;
-      if (ad < minD) { const s = dx >= 0 ? 1 : -1, push = (minD - ad) / 2; a.x = clamp(a.x - push * s, LEFT, RIGHT); b.x = clamp(b.x + push * s, LEFT, RIGHT); }
-    }
+    this.separate(A[0], A[1], dt);
     if (!this.cine) { this.updateProj(dt); this.updateStrikes(dt); }
     for (const T of this.teams) {
       if (T.swapCd > 0) T.swapCd -= dt;
@@ -428,21 +456,31 @@ const Battle = {
     c.strokeStyle = 'rgba(255,255,255,0.8)'; c.lineWidth = 2.5; c.beginPath(); f.trail.forEach((p, i) => (i ? c.lineTo(p.b[0], p.b[1]) : c.moveTo(p.b[0], p.b[1]))); c.stroke();
     c.restore();
   },
+  // Ground shadow: a dark contact patch under the feet plus a longer soft shadow cast away from the stage's key light.
+  drawShadow(c, f) {
+    const k = 1 - Math.min(f.y / 300, 0.6), s = f.size || 1, dir = stageLight(this.bgCh).dir, lying = (f.state === 'down' || f.state === 'ko') && f.y <= 0.5;
+    const cast = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+    cast.addColorStop(0, `rgba(5,8,18,${0.34 * k})`); cast.addColorStop(1, 'rgba(5,8,18,0)');
+    c.save(); c.translate(f.x - dir * 34 * s * k, GROUND + 3); c.scale((lying ? 150 : 96) * s * k, 13 * s * k); c.fillStyle = cast; c.beginPath(); c.arc(0, 0, 1, 0, TAU); c.fill(); c.restore();
+    c.fillStyle = `rgba(4,6,14,${0.5 * k})`; c.beginPath(); c.ellipse(f.x, GROUND + 2, (lying ? 90 : 38) * s * k, 7 * s * k, 0, 0, TAU); c.fill();
+  },
   drawFighterFull(c, f) {
     // Hit flash: draw normally, then add a bright copy on top (below). Canvas filters cost 30x a normal frame and stalled every hit.
     if (!f.onField) return; const flash = f.hitFlash; f.hitFlash = 0;
     drawBossAura(c, f, this.time);
-    const sk = renderFighter(c, f);
+    const lit = renderFighterLit(c, f, stageLight(this.bgCh), view.dpr * view.s * this.cam.z), sk = lit.sk;
     const a = f.action;
     if (f.state === 'action' && a && ACTIONS[a.kind].trail && a.t < ACTIONS[a.kind].dur * 0.7) {
       const [b, tip] = weaponPoints(sk, f.L); f.trail.push({ a: b, b: tip, life: 0.14 }); if (f.trail.length > 10) f.trail.shift();
     }
     this.drawTrail(c, f);
     this.drawGuard(c, f);
-    if (f.inv > 0 && f.state === 'idle' && Math.floor(f.inv * 20) % 2) { c.save(); c.globalAlpha = 0.25; c.globalCompositeOperation = 'lighter'; renderFighter(c, f, { noFlash: true }); c.restore(); }
+    // bright additive copies (invulnerability blink, hit flash) reuse the lit picture instead of drawing the rig again
+    const glowCopy = (a) => { c.save(); c.globalAlpha = a; c.globalCompositeOperation = 'lighter'; if (lit.img) lit.img(c); else renderFighter(c, f, { noFlash: true }); c.restore(); };
+    if (f.inv > 0 && f.state === 'idle' && Math.floor(f.inv * 20) % 2) glowCopy(0.25);
     f.hitFlash = flash;
     drawBuff(c, f, this.time); drawCampMarks(c, f, this.time);
-    if (flash > 0) { c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.9; renderFighter(c, f, { noFlash: true }); c.restore(); }
+    if (flash > 0) glowCopy(0.9);
   },
   // Guard shield in front of a guarding fighter, and a small guard meter under anyone whose guard is not full.
   drawGuard(c, f) {
@@ -467,7 +505,7 @@ const Battle = {
     const sx = this.shake ? rand(-this.shake, this.shake) : 0, sy = this.shake ? rand(-this.shake, this.shake) * 0.6 : 0;
     c.save();
     c.translate(W / 2 + sx, H / 2 + sy); c.scale(this.cam.z, this.cam.z); c.translate(-this.cam.x, -this.cam.y);
-    c.drawImage(stageBG(this.bgCh), 0, 0);
+    drawStageParallax(c, this.bgCh, this.cam.x, this.cam.y, this.cam.z);
     this.drawAmbient(c);
     const fs = [this.active(0), this.active(1)].filter((f) => f.onField);
     // reflections
@@ -477,7 +515,7 @@ const Battle = {
       c.restore();
     }
     // shadows
-    fs.forEach((f) => { const k = 1 - Math.min(f.y / 300, 0.6); c.fillStyle = `rgba(5,10,20,${0.4 * k})`; c.beginPath(); c.ellipse(f.x, GROUND + 2, 40 * k, 8 * k, 0, 0, TAU); c.fill(); });
+    fs.forEach((f) => this.drawShadow(c, f));
     drawFX(c, 'back');
     drawFX(c, 'mid');
     drawPowerups(c, this);
@@ -501,6 +539,7 @@ const Battle = {
     }
     drawFX(c, 'front');
     c.restore();
+    drawStageForeground(c, this.bgCh, this.cam.x, this.cam.z);
     if (this.flash > 0) { c.fillStyle = rgba(this.flashColor || '#ffffff', clamp(this.flash, 0, 0.35) * 1.6); c.fillRect(0, 0, W, H); }
     if (this.hurtVig > 0) {
       const g = c.createRadialGradient(W / 2, H / 2, 260, W / 2, H / 2, 760); g.addColorStop(0, 'rgba(255,30,20,0)'); g.addColorStop(1, `rgba(255,30,20,${0.55 * this.hurtVig})`);

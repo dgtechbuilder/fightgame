@@ -180,7 +180,7 @@ function setupCampaignFight(B, st) {
   f.pow = (0.8 + n * 0.012) * (e.boss ? 1.08 : 1);
   const S = STYLES[e.style];
   B.ai.style = e.style; B.ai.aggr = clamp(B.ai.aggr + S.aggr, 0.2, 0.95); B.ai.blockP = clamp(B.ai.blockP + S.block, 0.05, 0.85);
-  B.bgCh = e.stage; stageBG(B.bgCh);
+  B.bgCh = e.stage; stageBG(B.bgCh); stageLayers(B.bgCh);
   B.introLen = e.boss ? BOSS_INTRO : 0.9;
 }
 

@@ -572,6 +572,59 @@ function renderFighter(c, f, o = {}) {
   if (f.def.sprite) drawSprite(c, f, sk, pose, o); else drawBody(c, f, sk, o);
   return sk;
 }
+// Lit fighter: the 2D rig drawn with a sense of volume. The fighter is drawn once into an offscreen picture, then
+//  1. shaded: darker toward the feet and on the side away from the stage's key light, a warm/cool tint on the lit side;
+//  2. rim-lit: a flat copy in the light's colour is laid just behind it, offset toward the light, so a bright edge
+//     wraps the silhouette on that side (two copies, a sharp one and a soft one).
+// No ctx.filter (too slow per frame). Low effects quality draws the plain rig.
+const LIT = { off: null, sil: null };
+function litBuf(name, w, h) {
+  let b = LIT[name];
+  if (!b || b.width < w || b.height < h) { b = LIT[name] = document.createElement('canvas'); b.width = Math.max(w, b ? b.width : 0); b.height = Math.max(h, b ? b.height : 0); }
+  return b;
+}
+function renderFighterLit(c, f, light, res) {
+  if (Quality.low || f.fade <= 0) return { sk: renderFighter(c, f), img: null };
+  const s = f.size || 1, pose = fighterPose(f), sk = skel(f.x, GROUND, f.y, pose, f.facing, s);
+  // the picture only needs to cover the fighter: the joints (and weapon) plus room for hair, hats and squash
+  let x0, y0, bw, bh;
+  const turned = f.state === 'down' || f.state === 'ko' || f.state === 'launched';
+  if (turned) { bw = 560 * s; bh = 470 * s; x0 = f.x - bw / 2; y0 = GROUND - f.y - 360 * s; }
+  else if (f.def.sprite) { bw = 330 * s; bh = 340 * s; x0 = f.x - bw / 2; y0 = GROUND - f.y - 300 * s; }
+  else {
+    const pts = [sk.hip, sk.chest, sk.head, sk.eF, sk.hF, sk.eB, sk.hB, sk.kF, sk.fF, sk.kB, sk.fB].concat(weaponPoints(sk, f.L));
+    { const wl = (WEAPON_LEN[f.L.weapon] || 30) * 0.6 * s, wd = [Math.sin(sk.w) * sk.facing, Math.cos(sk.w)]; pts.push([sk.hF[0] - wd[0] * wl, sk.hF[1] - wd[1] * wl]); } // butt of a staff or spear
+    let a = Infinity, b = Infinity, cc = -Infinity, d = -Infinity;
+    for (const q of pts) { if (q[0] < a) a = q[0]; if (q[0] > cc) cc = q[0]; if (q[1] < b) b = q[1]; if (q[1] > d) d = q[1]; }
+    const m = 70 * s; x0 = a - m; y0 = b - m; bw = cc - a + m * 2; bh = d - b + m * 2;
+  }
+  const k = clamp(res || 1, 0.5, 2.2), pw = Math.ceil(bw * k), ph = Math.ceil(bh * k);
+  const off = litBuf('off', pw, ph), o = off.getContext('2d');
+  o.setTransform(1, 0, 0, 1, 0, 0); o.clearRect(0, 0, pw + 2, ph + 2);
+  o.setTransform(k, 0, 0, k, -x0 * k, -y0 * k);
+  if (f.def.sprite) drawSprite(o, f, sk, pose, {}); else drawBody(o, f, sk, {});
+  const dir = light.dir || 1, cy = GROUND - f.y;
+  o.globalCompositeOperation = 'source-atop';
+  // top to bottom: a touch of light on the head and shoulders, shadow pooling toward the feet
+  const v = o.createLinearGradient(0, cy - 250 * s, 0, cy + 10);
+  v.addColorStop(0, 'rgba(255,255,255,0.07)'); v.addColorStop(0.5, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(8,4,24,0.34)');
+  o.fillStyle = v; o.fillRect(x0, y0, bw, bh);
+  // across the body: shade on the far side from the light, the light's colour on the near side
+  const h = o.createLinearGradient(f.x - dir * 60 * s, 0, f.x + dir * 60 * s, 0);
+  h.addColorStop(0, 'rgba(10,6,30,0.3)'); h.addColorStop(0.5, 'rgba(0,0,0,0)'); h.addColorStop(1, rgba(light.rim, 0.14));
+  o.fillStyle = h; o.fillRect(x0, y0, bw, bh);
+  o.globalCompositeOperation = 'source-over';
+  // flat silhouette in the rim colour
+  const sil = litBuf('sil', pw, ph), q = sil.getContext('2d');
+  q.setTransform(1, 0, 0, 1, 0, 0); q.globalCompositeOperation = 'copy'; q.drawImage(off, 0, 0, pw, ph, 0, 0, pw, ph);
+  q.globalCompositeOperation = 'source-in'; q.fillStyle = light.rim; q.fillRect(0, 0, pw, ph); q.globalCompositeOperation = 'source-over';
+  const blit = (img, dx, dy) => c.drawImage(img, 0, 0, pw, ph, x0 + dx, y0 + dy, pw / k, ph / k);
+  const a = c.globalAlpha;
+  c.globalAlpha = a * 0.3; blit(sil, dir * 6.5 * s, -4.5 * s);
+  c.globalAlpha = a * 0.85; blit(sil, dir * 3 * s, -2.2 * s);
+  c.globalAlpha = a; blit(off, 0, 0);
+  return { sk, img: () => blit(off, 0, 0) };
+}
 // image fighters (Dean's illustrated characters): one picture, animated with lean, bob, squash and tilt
 const SPRITES = {};
 function spriteReady(def) { const im = SPRITES[def.id]; return !!(im && im.complete && im.naturalWidth); }
