@@ -15,6 +15,8 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
   - **Pause**: rename yourself and the fighters on screen, Resume, Quit and Help.
   - **Economy is local mock state**: coins and gems live in `localStorage`. Gem packs, the special offer and Remove Ads are demo purchases that never take payment.
 - **Battle**: a night pond arena with water reflections, fireflies and mist. Two teams of three fight with tag-ins. Resting fighters slowly recover health, and the match ends when one whole team is knocked out, or after 180 seconds, when the team with more total health left wins.
+- **Depth**: each stage is painted in layers (sky and far hills, mid, near, a floor that shears with depth, and dark foreground silhouettes in front of the fighters). The camera follows the pair, zooms in a little when they're close and lifts for jumps, so the layers slide at different speeds. Fighters are shaded toward the feet and away from the stage's key light, rim-lit in that light's colour, and cast a soft shadow away from it. Low effects quality falls back to the flat painting and plain fighters.
+- **Spacing**: fighters keep a body gap of about 128 px (more for big bosses) and can't stand inside or on top of each other; their hurtboxes are 88 px wide, so blades land at reach. Dashes, rush skills and ultimates may still pass through, and any overlap is pushed out within a few frames. Against a wall the free fighter takes the whole push.
 - **Guard**: hold guard to block hits from the front for a little chip damage. Blocking drains a guard meter (shown under the fighter) that refills when you stop; an empty meter is a guard break. Guarding just before a hit is a **parry**: no damage, and a melee attacker is left open.
 - **Training**: no clock and no KOs, a full ultimate meter, health that refills, and a combo damage readout. The dummy can stand, guard or fight back.
 - **Combat**: a branching basic chain, an air chain, dash with invulnerability frames, four skills per fighter (rush, projectile, launcher, area burst, sky strikes) and an energy ultimate with a cinematic freeze, zoom and name banner.
@@ -95,16 +97,16 @@ The game is split into plain scripts in `js/`, loaded in order by `index.html`. 
 | --- | --- |
 | `js/core.js` | utilities, canvas sizing and safe areas, save data, effects quality, synthesised audio |
 | `js/data.js` | elements, skills, projectiles, pose keyframes and attack timings |
-| `js/rig.js` | the procedural character rig: skeleton, body parts, heads, weapons |
+| `js/rig.js` | the procedural character rig: skeleton, body parts, heads, weapons, and the lit render (shading and rim light) |
 | `js/fx.js` | particles and hit effects |
 | `js/fighter.js` | `Fighter` state machine (including guard) and the `AI` opponent |
 | `js/input.js` | keyboard and touch input, on-screen control layout (`CTRL`) |
 | `js/ui.js` | stage backgrounds and shared UI drawing helpers |
-| `js/battle.js` | `Battle`: hits, blocking, projectiles, camera, HUD, touch controls, pause and results |
+| `js/battle.js` | `Battle`: hits, blocking, body spacing, projectiles, follow camera, HUD, touch controls, pause and results |
 | `js/economy.js` | profile, roster stats and the mock economy (local only, no real payments) |
 | `js/menus.js` | Figma-unit drawing helpers and menu backgrounds |
 | `js/screens.js` | `Title`, `Shop`, `Heroes`, `Roadmap` and `Lobby` |
-| `js/story.js` | boss title card and enrage at half health, and the seven painted fight backdrops |
+| `js/story.js` | boss title card and enrage at half health, and the seven painted fight backdrops (parallax layers and foreground) |
 | `js/campaign.js` | the story campaign: 6 chapters, 30 enemies with stories, powers and fighting styles, the story scene before each fight |
 | `js/powerups.js` | African power-ups that drop onto the stage: spawning, pickup, timed effects and their drawn icons |
 | `js/main.js` | scene switching, the main loop, the `window.__inkblade` test hook and boot |

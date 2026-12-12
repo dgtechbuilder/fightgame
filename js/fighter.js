@@ -4,6 +4,7 @@
 // ============================================================== fighter
 function blankInput() { return { mx: 0, jump: false, atk: false, guard: false, skill: [false, false, false, false], dash: false, ult: false, swap: -1 }; }
 // Guard tuning: chip damage taken through a block, guard-meter cost per point of damage, parry window.
+const HURT_HW = 44;
 const GUARD = { chip: 0.12, cost: 0.55, ultCost: 1.6, regen: 22, regenDelay: 0.9, parry: 0.14, breakStun: 0.95 };
 class Fighter {
   constructor(def, team) {
@@ -18,7 +19,8 @@ class Fighter {
     this.guard = 100; this.guardT = 0; this.guardIdle = 0; this.bstun = 0;
     this.pow = 1; this.breath = 1;
   }
-  hurtbox() { const lying = this.state === 'down' || this.state === 'ko', s = this.size || 1; return { x0: this.x - 26 * s, x1: this.x + 26 * s, y0: this.y, y1: this.y + (lying ? 50 : 215) * s }; }
+  // Body box that attacks hit. Half-width 44 covers the shoulders and the guard arm, so blades land on the body at reach.
+  hurtbox() { const lying = this.state === 'down' || this.state === 'ko', s = this.size || 1, hw = (lying ? 70 : HURT_HW) * s; return { x0: this.x - hw, x1: this.x + hw, y0: this.y, y1: this.y + (lying ? 50 : 215) * s }; }
   start(kind, extra) { if (this.team === 0) Buf.clear(); this.action = Object.assign({ kind, t: 0, done: [], flags: {} }, extra || {}); this.state = 'action'; this.t = 0; this.trail.length = 0; }
   startSkill(i, B) {
     const type = this.def.skills[i][0];
