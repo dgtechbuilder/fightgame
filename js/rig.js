@@ -577,14 +577,16 @@ function renderFighter(c, f, o = {}) {
 //  2. rim-lit: a flat copy in the light's colour is laid just behind it, offset toward the light, so a bright edge
 //     wraps the silhouette on that side (two copies, a sharp one and a soft one).
 // No ctx.filter (too slow per frame). Low effects quality draws the plain rig.
+// LT is the lighting look resolved for the stage (applyLighting in js/lighting.js): its key light sets the shading,
+// its rim the edge light; Flat (no key) draws the plain rig. The gradients come ready-made from LT, in unit space.
 const LIT = { off: null, sil: null };
 function litBuf(name, w, h) {
   let b = LIT[name];
   if (!b || b.width < w || b.height < h) { b = LIT[name] = document.createElement('canvas'); b.width = Math.max(w, b ? b.width : 0); b.height = Math.max(h, b ? b.height : 0); }
   return b;
 }
-function renderFighterLit(c, f, light, res) {
-  if (Quality.low || f.fade <= 0) return { sk: renderFighter(c, f), img: null };
+function renderFighterLit(c, f, LT, res) {
+  if (Quality.low || !LT || !LT.shade || f.fade <= 0) return { sk: renderFighter(c, f), img: null };
   const s = f.size || 1, pose = fighterPose(f), sk = skel(f.x, GROUND, f.y, pose, f.facing, s);
   // the picture only needs to cover the fighter: the joints (and weapon) plus room for hair, hats and squash
   let x0, y0, bw, bh;
@@ -603,25 +605,25 @@ function renderFighterLit(c, f, light, res) {
   o.setTransform(1, 0, 0, 1, 0, 0); o.clearRect(0, 0, pw + 2, ph + 2);
   o.setTransform(k, 0, 0, k, -x0 * k, -y0 * k);
   if (f.def.sprite) drawSprite(o, f, sk, pose, {}); else drawBody(o, f, sk, {});
-  const dir = light.dir || 1, cy = GROUND - f.y;
+  const dir = LT.key.dir || 1, cy = GROUND - f.y;
   o.globalCompositeOperation = 'source-atop';
   // top to bottom: a touch of light on the head and shoulders, shadow pooling toward the feet
-  const v = o.createLinearGradient(0, cy - 250 * s, 0, cy + 10);
-  v.addColorStop(0, 'rgba(255,255,255,0.07)'); v.addColorStop(0.5, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(8,4,24,0.34)');
-  o.fillStyle = v; o.fillRect(x0, y0, bw, bh);
+  const ya = cy - 250 * s, vs = 250 * s + 10;
+  o.save(); o.translate(0, ya); o.scale(1, vs); o.fillStyle = LT.grad.v; o.fillRect(x0, (y0 - ya) / vs, bw, bh / vs); o.restore();
   // across the body: shade on the far side from the light, the light's colour on the near side
-  const h = o.createLinearGradient(f.x - dir * 60 * s, 0, f.x + dir * 60 * s, 0);
-  h.addColorStop(0, 'rgba(10,6,30,0.3)'); h.addColorStop(0.5, 'rgba(0,0,0,0)'); h.addColorStop(1, rgba(light.rim, 0.14));
-  o.fillStyle = h; o.fillRect(x0, y0, bw, bh);
+  const xa = f.x - dir * 60 * s, hs = dir * 120 * s;
+  o.save(); o.translate(xa, 0); o.scale(hs, 1); o.fillStyle = LT.grad.h; o.fillRect((x0 - xa) / hs, y0, bw / hs, bh); o.restore();
   o.globalCompositeOperation = 'source-over';
-  // flat silhouette in the rim colour
-  const sil = litBuf('sil', pw, ph), q = sil.getContext('2d');
-  q.setTransform(1, 0, 0, 1, 0, 0); q.globalCompositeOperation = 'copy'; q.drawImage(off, 0, 0, pw, ph, 0, 0, pw, ph);
-  q.globalCompositeOperation = 'source-in'; q.fillStyle = light.rim; q.fillRect(0, 0, pw, ph); q.globalCompositeOperation = 'source-over';
+  // flat silhouette in the rim colour (only looks with a rim light)
+  const sil = LT.rim ? litBuf('sil', pw, ph) : null;
+  if (sil) {
+    const q = sil.getContext('2d');
+    q.setTransform(1, 0, 0, 1, 0, 0); q.globalCompositeOperation = 'copy'; q.drawImage(off, 0, 0, pw, ph, 0, 0, pw, ph);
+    q.globalCompositeOperation = 'source-in'; q.fillStyle = LT.rim.color; q.fillRect(0, 0, pw, ph); q.globalCompositeOperation = 'source-over';
+  }
   const blit = (img, dx, dy) => c.drawImage(img, 0, 0, pw, ph, x0 + dx, y0 + dy, pw / k, ph / k);
   const a = c.globalAlpha;
-  c.globalAlpha = a * 0.3; blit(sil, dir * 6.5 * s, -4.5 * s);
-  c.globalAlpha = a * 0.85; blit(sil, dir * 3 * s, -2.2 * s);
+  if (sil) for (const [ra, dx, dy] of LT.rim.passes) { c.globalAlpha = a * ra; blit(sil, dir * dx * s, dy * s); } // soft wide pass, then a sharp one
   c.globalAlpha = a; blit(off, 0, 0);
   return { sk, img: () => blit(off, 0, 0) };
 }

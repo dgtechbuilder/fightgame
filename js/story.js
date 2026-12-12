@@ -187,6 +187,7 @@ function makeStageLayers(k) {
   }
   // atmospheric haze: farther layers fade toward the sky's horizon colour, which is what makes them read as distant
   const hz = sk.getImageData(W / 2, HORIZON - 4, 1, 1).data, haze = (a) => `rgba(${hz[0]},${hz[1]},${hz[2]},${a})`;
+  L.haze = [hz[0], hz[1], hz[2]]; // the lighting looks' fog uses the same colour (js/lighting.js)
   [[fa, 0.34], [mi, 0.16]].forEach(([g, a]) => { g.save(); g.globalCompositeOperation = 'source-atop'; const h = g.createLinearGradient(0, 120, 0, HORIZON + 10); h.addColorStop(0, haze(a * 0.5)); h.addColorStop(1, haze(a)); g.fillStyle = h; g.fillRect(0, 0, W, H); g.restore(); });
   // the floor: painted over the flattened scenery so water and wet sand reflect it, then cut off above the horizon
   ['sky', 'far', 'mid', 'near'].forEach((n) => gr.drawImage(L[n], 0, 0));
@@ -258,12 +259,16 @@ function makeStageBG(k) {
 }
 // Draw a stage in world space for a camera at (cx, cy), zoom z. Each layer is offset by how far the camera has
 // panned from centre times (1 - its parallax speed), so far layers drift slowly and the floor shears with depth.
+// The lighting look (Lighting.cur, js/lighting.js) adds fog between the layers, a key light on the scenery, or
+// drops the vignette for Flat; with no look applied it draws exactly as before.
 function drawStageParallax(c, ch, cx, cy, z) {
-  if (Quality.low) { c.drawImage(stageBG(ch), 0, 0); return; }
-  const L = stageLayers(ch), px = cx - W / 2, py = cy - H / 2;
+  const LT = Lighting.cur;
+  if (Quality.low) { c.drawImage(stageBG(ch), 0, 0); if (LT && LT.fog) drawFogLow(c, LT); return; }
+  const L = stageLayers(ch), px = cx - W / 2, py = cy - H / 2, fog = LT && LT.fog;
   for (const n of ['far', 'mid', 'near']) {
     const k = 1 - PARALLAX[n], [bx, by, bw, bh] = L.box[n];
     if (bw && bh) c.drawImage(L[n], bx, by, bw, bh, bx + px * k, by + py * k, bw, bh);
+    if (fog) drawLayerFog(c, LT, n, py, cx, z); // haze thickest over the far layer, thinnest over the near one
   }
   // floor rows: near speed at the horizon, full speed from the fighters' feet down
   const y0 = HORIZON, step = 6;
@@ -271,7 +276,10 @@ function drawStageParallax(c, ch, cx, cy, z) {
     const d = clamp((y + step / 2 - HORIZON) / (GROUND - HORIZON), 0, 1), sp = lerp(PARALLAX.near, 1, d), k = 1 - sp;
     c.drawImage(L.ground, 0, y, W, step + 1, px * k, y + py * k, W, step + 1);
   }
+  if (fog) drawGroundMist(c, LT, cx, z);
+  if (LT && LT.stageKey) drawStageKey(c, LT, cx, cy, z);
   // vignette stays on the screen, not the world
+  if (LT && !LT.vignette) return;
   const hw = W / 2 / z, hh = H / 2 / z;
   c.drawImage(vignette(), cx - hw, cy - hh, hw * 2, hh * 2);
 }

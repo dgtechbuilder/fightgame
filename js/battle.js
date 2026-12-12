@@ -457,18 +457,18 @@ const Battle = {
     c.restore();
   },
   // Ground shadow: a dark contact patch under the feet plus a longer soft shadow cast away from the stage's key light.
-  drawShadow(c, f) {
-    const k = 1 - Math.min(f.y / 300, 0.6), s = f.size || 1, dir = stageLight(this.bgCh).dir, lying = (f.state === 'down' || f.state === 'ko') && f.y <= 0.5;
-    const cast = c.createRadialGradient(0, 0, 0, 0, 0, 1);
-    cast.addColorStop(0, `rgba(5,8,18,${0.34 * k})`); cast.addColorStop(1, 'rgba(5,8,18,0)');
-    c.save(); c.translate(f.x - dir * 34 * s * k, GROUND + 3); c.scale((lying ? 150 : 96) * s * k, 13 * s * k); c.fillStyle = cast; c.beginPath(); c.arc(0, 0, 1, 0, TAU); c.fill(); c.restore();
-    c.fillStyle = `rgba(4,6,14,${0.5 * k})`; c.beginPath(); c.ellipse(f.x, GROUND + 2, (lying ? 90 : 38) * s * k, 7 * s * k, 0, 0, TAU); c.fill();
+  // Strength and length come from the lighting look (Key light casts a longer, darker shadow; Flat has none).
+  drawShadow(c, f, LT) {
+    const S = LT.shadow; if (!S) return;
+    const k = 1 - Math.min(f.y / 300, 0.6), s = f.size || 1, dir = LT.key ? LT.key.dir : 1, lying = (f.state === 'down' || f.state === 'ko') && f.y <= 0.5;
+    c.save(); c.globalAlpha = k; c.translate(f.x - dir * 34 * S.len * s * k, GROUND + 3); c.scale((lying ? 150 : 96) * S.w * s * k, 13 * s * k); c.fillStyle = LT.grad.cast; c.beginPath(); c.arc(0, 0, 1, 0, TAU); c.fill(); c.restore();
+    c.save(); c.globalAlpha = k; c.fillStyle = LT.contact; c.beginPath(); c.ellipse(f.x, GROUND + 2, (lying ? 90 : 38) * s * k, 7 * s * k, 0, 0, TAU); c.fill(); c.restore();
   },
   drawFighterFull(c, f) {
     // Hit flash: draw normally, then add a bright copy on top (below). Canvas filters cost 30x a normal frame and stalled every hit.
     if (!f.onField) return; const flash = f.hitFlash; f.hitFlash = 0;
     drawBossAura(c, f, this.time);
-    const lit = renderFighterLit(c, f, stageLight(this.bgCh), view.dpr * view.s * this.cam.z), sk = lit.sk;
+    const lit = renderFighterLit(c, f, Lighting.cur, view.dpr * view.s * this.cam.z), sk = lit.sk;
     const a = f.action;
     if (f.state === 'action' && a && ACTIONS[a.kind].trail && a.t < ACTIONS[a.kind].dur * 0.7) {
       const [b, tip] = weaponPoints(sk, f.L); f.trail.push({ a: b, b: tip, life: 0.14 }); if (f.trail.length > 10) f.trail.shift();
@@ -505,7 +505,9 @@ const Battle = {
     const sx = this.shake ? rand(-this.shake, this.shake) : 0, sy = this.shake ? rand(-this.shake, this.shake) * 0.6 : 0;
     c.save();
     c.translate(W / 2 + sx, H / 2 + sy); c.scale(this.cam.z, this.cam.z); c.translate(-this.cam.x, -this.cam.y);
+    const LT = applyLighting(this.bgCh), glow = LT.glow.strength > 0; // the lighting look for this frame (js/lighting.js)
     drawStageParallax(c, this.bgCh, this.cam.x, this.cam.y, this.cam.z);
+    if (glow) drawStageGlow(c, this, LT);
     this.drawAmbient(c);
     const fs = [this.active(0), this.active(1)].filter((f) => f.onField);
     // reflections
@@ -515,9 +517,10 @@ const Battle = {
       c.restore();
     }
     // shadows
-    fs.forEach((f) => this.drawShadow(c, f));
+    fs.forEach((f) => this.drawShadow(c, f, LT));
     drawFX(c, 'back');
     drawFX(c, 'mid');
+    if (glow) drawGlowUnder(c, this, LT);
     drawPowerups(c, this);
     const order = fs.slice().sort((p, q) => (p.state === 'action') - (q.state === 'action'));
     if (this.cine) {
@@ -526,6 +529,7 @@ const Battle = {
       c.fillStyle = `rgba(4,6,14,${0.62 * k})`; c.fillRect(-50, -50, W + 100, H + 100);
       const f = this.cine.f, g = c.createRadialGradient(f.x, GROUND - f.y - 100, 10, f.x, GROUND - f.y - 100, 220);
       g.addColorStop(0, rgba(f.E.main, 0.45 * k)); g.addColorStop(1, rgba(f.E.main, 0)); c.fillStyle = g; c.fillRect(f.x - 240, GROUND - f.y - 340, 480, 480);
+      if (glow) drawFighterGlow(c, f, this, LT);
       this.drawFighterFull(c, f);
     } else order.forEach((f) => this.drawFighterFull(c, f));
     this.proj.forEach((p) => this.drawProj(c, p));
@@ -538,6 +542,7 @@ const Battle = {
       c.fillStyle = mg; c.fill(); c.lineWidth = 3; c.strokeStyle = INK; c.stroke();
     }
     drawFX(c, 'front');
+    if (glow) drawGlowOver(c, this, LT);
     c.restore();
     drawStageForeground(c, this.bgCh, this.cam.x, this.cam.z);
     if (this.flash > 0) { c.fillStyle = rgba(this.flashColor || '#ffffff', clamp(this.flash, 0, 0.35) * 1.6); c.fillRect(0, 0, W, H); }

@@ -8,7 +8,7 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
 
 - **Screens from the Figma design** (laid out on its 874 x 402 phone-landscape frames; side-by-side comparisons are in `docs/screens/`):
   - **Loading / title**: the roster on a night savanna with TAP TO PLAY.
-  - **Lobby**: your three heroes on rings (click one to make them lead), gems and coins, settings (name, sound, foe difficulty, effects quality), Daily Quest, Shop, Special Offer, Remove Ads, Heroes, Roadmap, Training (T) and Start.
+  - **Lobby**: your three heroes on rings (click one to make them lead), gems and coins, settings (name, sound, foe difficulty, effects quality, lighting), Daily Quest, Shop, Special Offer, Remove Ads, Heroes, Roadmap, Training (T) and Start.
   - **Heroes**: pick heroes for team slots 1 to 3, filter by region, see Damage, HP, Speed and Breath, buy locked heroes and upgrade levels with coins.
   - **Shop**: Packs (heroes), Gems, Coins and Chests.
   - **Story campaign**: 30 one-on-one fights across 6 chapters, each against a different enemy with its own story scene, powers and fighting style; the fifth fight of each chapter is its boss, and clearing a chapter unlocks the next.
@@ -50,6 +50,16 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
   - Kids: Amani (fire) and Jabari (water), drawn from Dean's illustrations in `assets/fighters/`. They are image sprites animated with lean, bob and tilt rather than the procedural rig. Names, elements and skills are placeholders.
 - **Power-ups** drop onto the stage during fights (`js/powerups.js`): Baobab Fruit (heal), Cowrie Shells (+50 energy), and for 7 seconds Maasai Shield (40% less damage), Talking Drum (25% faster) and Spirit Mask (30% harder hits). Whichever fighter touches it first gets it.
 - **AI** opponent at three difficulty levels. It tags out when low on health, saves its ultimate, blocks (more often on harder levels) and pressures a guarding player with multi-hit skills.
+- **Lighting looks** (Settings > Lighting, saved on the device): four looks for the fights.
+
+  | Look | What you see |
+  | --- | --- |
+  | Flat | Even light: no shading on the fighters, no rim, no shadows, no vignette, no glow or fog. Cheapest and plainest to read. |
+  | Key light | One hard light from the stage's light side: a strong lit side and dark side on each fighter, darker feet, a longer, darker cast shadow, and the scenery dimmed on the side away from the light. No rim. |
+  | Fill + rim (default) | The look the game already had: soft fill so the shadow side stays readable, plus a rim of the stage light's colour along each fighter's edge. |
+  | Glow + fog | Fill + rim, plus glow on hits, slashes, bursts, lightning, projectiles, skills, ultimates, power-ups (and whoever holds one) and the stage's own lights (sun, moon, lanterns, lightning), and haze in the stage's horizon colour laid between the parallax layers, thickest on the far hills. |
+
+  `js/lighting.js` owns the looks (`LIGHTING_LOOKS`, `getLighting()`, `setLighting(id)`, and `applyLighting(stage)`, which `Battle.draw` calls each frame); the choice is kept in `localStorage` under `inkblade-lighting`, and a missing or unknown value means Fill + rim. Glows are cached sprites drawn with additive blending and the fog is cached gradients, so no look allocates per frame. Low effects quality keeps its flat backdrop and plain fighters in every look; there, Glow + fog keeps the sprite glows (capped lower) and lays one fog band over the painting.
 - **Effects quality**: auto, high or low, in Settings. Auto drops to low if a battle runs slowly. Press F (or add `?fps` to the URL) for an FPS meter.
 - Sound effects are synthesised with WebAudio. The only asset files are the two character pictures in `assets/fighters/`. Progress is saved in `localStorage`.
 
@@ -70,7 +80,7 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
 
 ## Testing
 
-`tests/smoke.mjs` plays the game in headless Chromium and fails on any JS error. It walks every screen, plays versus on Hard (attacks, skills, dash, guard, tag), forces a time-out, runs training, a power-up pickup, every fighter on the Heroes screen, the story scene and one-on-one campaign fights (all 30 enemies and their powers, a boss enrage), then plays a battle on an iPhone-sized touch screen using the on-screen stick and attack button. GitHub Actions runs it on every push and pull request (`.github/workflows/smoke.yml`).
+`tests/smoke.mjs` plays the game in headless Chromium and fails on any JS error. It walks every screen, plays versus on Hard (attacks, skills, dash, guard, tag), forces a time-out, runs training, a power-up pickup, every fighter on the Heroes screen, each lighting look (on high and low effects, the Settings row, and the choice surviving a reload), the story scene and one-on-one campaign fights (all 30 enemies and their powers, a boss enrage), then plays a battle on an iPhone-sized touch screen using the on-screen stick and attack button. GitHub Actions runs it on every push and pull request (`.github/workflows/smoke.yml`).
 
 To run it yourself:
 
@@ -96,6 +106,7 @@ The game is split into plain scripts in `js/`, loaded in order by `index.html`. 
 | File | What's in it |
 | --- | --- |
 | `js/core.js` | utilities, canvas sizing and safe areas, save data, effects quality, synthesised audio |
+| `js/lighting.js` | the lighting looks (Flat, Key light, Fill + rim, Glow + fog): the look table, saving the choice, shading and rim numbers for the fighters, stage key light and fog, and glow sprites |
 | `js/data.js` | elements, skills, projectiles, pose keyframes and attack timings |
 | `js/rig.js` | the procedural character rig: skeleton, body parts, heads, weapons, and the lit render (shading and rim light) |
 | `js/fx.js` | particles and hit effects |
