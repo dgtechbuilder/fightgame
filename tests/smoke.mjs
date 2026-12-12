@@ -183,6 +183,47 @@ try {
     await page.screenshot({ path: join(SHOTS, 'roadmap.png') });
     check('desktop: roadmap draws the campaign', errors.length === 0, errors.at(-1));
 
+    // Lighting looks (js/lighting.js): four looks in a fixed order, Fill + rim by default, each one draws a fight with a
+    // skill, an ultimate, a power-up and bright hit effects on high and on low effects, picked from the Settings row,
+    // and the choice survives a reload (an unknown saved value falls back to the default).
+    const lookIds = await page.evaluate(() => window.__inkblade.LIGHTING_LOOKS.map((l) => `${l.id}:${l.label}`).join(','));
+    check('desktop: four lighting looks in order', lookIds === 'flat:Flat,key:Key light,rim:Fill + rim,glow:Glow + fog', lookIds);
+    check('desktop: Fill + rim is the default look', (await page.evaluate(() => window.__inkblade.getLighting())) === 'rim');
+    await page.evaluate(() => window.__inkblade.Game.toBattle());
+    await page.waitForFunction(() => window.__inkblade.Battle.phase === 'play', null, { timeout: 10000 });
+    for (const q of ['high', 'low']) {
+      await page.evaluate((q) => window.__inkblade.Quality.set(q), q);
+      for (const id of ['flat', 'key', 'rim', 'glow']) {
+        await page.evaluate((id) => {
+          const I = window.__inkblade, B = I.Battle, P = B.active(0), y = 478 - 140;
+          I.setLighting(id); B.pu = B.pu || { next: 999, item: null, pop: null }; B.pu.next = 999; I.spawnPowerup(B, 'drum', P.x + 260); P.energy = 100;
+          I.FX.add({ type: 'flare', x: P.x + 90, y, size: 90, color: '#ffcf6a', life: 0.5 });
+          I.FX.add({ type: 'star', x: P.x + 110, y, size: 60, color: '#7fe0ff', life: 0.5 });
+          I.FX.add({ type: 'pillar', x: P.x + 300, y: 486, size: 40, h: 320, color: '#d4e0ff', life: 0.5 });
+        }, id);
+        await page.keyboard.press('KeyK'); await sleep(120); await page.keyboard.press('KeyO'); await sleep(260);
+        if (q === 'high') await page.screenshot({ path: join(SHOTS, `lighting-${id}.png`) });
+      }
+    }
+    await page.evaluate(() => window.__inkblade.Quality.set('auto'));
+    check('desktop: every lighting look draws a fight on high and low effects', errors.length === 0, errors.at(-1));
+    // the Lighting row in Settings cycles the look (Fill + rim -> Glow + fog)
+    await page.evaluate(() => { const I = window.__inkblade; I.setLighting('rim'); I.Game.go('lobby'); I.Lobby.show('settings'); });
+    await sleep(250);
+    { const K = 1280 / 874, OY = (600 - 402 * K) / 2; await page.mouse.click(437 * K, (244 + 21) * K + OY); }
+    await sleep(150);
+    await page.screenshot({ path: join(SHOTS, 'settings-lighting.png') });
+    check('desktop: Settings Lighting row cycles the look', (await page.evaluate(() => window.__inkblade.getLighting())) === 'glow' && errors.length === 0, errors.at(-1));
+    await page.evaluate(() => window.__inkblade.setLighting('key'));
+    await page.reload();
+    await page.waitForFunction(() => window.__inkblade && window.__inkblade.Game, null, { timeout: 15000 });
+    const kept = await page.evaluate(() => [window.__inkblade.getLighting(), localStorage.getItem('inkblade-lighting')].join(','));
+    check('desktop: lighting look is saved across a reload', kept === 'key,key', kept);
+    await page.evaluate(() => localStorage.setItem('inkblade-lighting', 'neon'));
+    await page.reload();
+    await page.waitForFunction(() => window.__inkblade && window.__inkblade.Game, null, { timeout: 15000 });
+    check('desktop: unknown saved lighting falls back to Fill + rim', (await page.evaluate(() => window.__inkblade.getLighting())) === 'rim');
+
     await page.keyboard.press('KeyF'); await sleep(200);
     check('desktop: no JS errors', errors.length === 0, errors.join(' | '));
     await context.close();
