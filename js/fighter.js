@@ -5,6 +5,8 @@
 function blankInput() { return { mx: 0, jump: false, atk: false, guard: false, skill: [false, false, false, false], dash: false, ult: false, swap: -1 }; }
 // Guard tuning: chip damage taken through a block, guard-meter cost per point of damage, parry window.
 const HURT_HW = 44;
+// Attack shouts: which line each move uses and how often (light jabs rarely, finishers usually).
+const VOICE_ATK = { atk1: ['light', 0.12], atk2: ['light', 0.18], air: ['light', 0.12], air2: ['light', 0.2], atk3: ['attack', 0.6], thrust: ['attack', 0.6], launch: ['attack', 0.65], slam: ['attack', 0.7], dashAtk: ['attack', 0.5] };
 const GUARD = { chip: 0.12, cost: 0.55, ultCost: 1.6, regen: 22, regenDelay: 0.9, parry: 0.14, breakStun: 0.95 };
 class Fighter {
   constructor(def, team) {
@@ -21,11 +23,13 @@ class Fighter {
   }
   // Body box that attacks hit. Half-width 44 covers the shoulders and the guard arm, so blades land on the body at reach.
   hurtbox() { const lying = this.state === 'down' || this.state === 'ko', s = this.size || 1, hw = (lying ? 70 : HURT_HW) * s; return { x0: this.x - hw, x1: this.x + hw, y0: this.y, y1: this.y + (lying ? 50 : 215) * s }; }
-  start(kind, extra) { if (this.team === 0) Buf.clear(); this.action = Object.assign({ kind, t: 0, done: [], flags: {} }, extra || {}); this.state = 'action'; this.t = 0; this.trail.length = 0; }
+  start(kind, extra) {
+    if (VOICE_ATK[kind]) Voice.say(this, VOICE_ATK[kind][0], VOICE_ATK[kind][1]);
+    if (this.team === 0) Buf.clear(); this.action = Object.assign({ kind, t: 0, done: [], flags: {} }, extra || {}); this.state = 'action'; this.t = 0; this.trail.length = 0; }
   startSkill(i, B) {
     const type = this.def.skills[i][0];
     this.cd[i] = this.cdMax[i]; this.start(type, { hover: this.y > 0 && (type === 'burst' || type === 'wave' || type === 'rain') });
-    Sound.play('skill');
+    Sound.play('skill'); Voice.say(this, 'skill', 0.8);
     FX.add({ type: 'text', x: this.x, y: GROUND - this.y - 258, text: this.def.skills[i][1], size: 24, color: this.E.light, life: 0.9 });
     emit(this.el, this.x, GROUND - this.y - 100, 10, 260);
     if (type === 'burst') { this.vx = 0; }
@@ -34,7 +38,7 @@ class Fighter {
     this.energy = 0; this.inv = 2.3; this.start('ult', { hover: this.y > 0 });
     if (this.team === 0) Daily.bump('ult');
     B.cine = { f: this, t: 0, dur: 0.85 }; B.ultBanner = { text: this.def.ult, t: 0, team: this.team, f: this };
-    Sound.play('ult');
+    Sound.play('ult'); Voice.say(this, 'ult');
   }
   tryCommands(inp, B) {
     if (inp.ult && this.energy >= 100) { this.startUlt(B); return true; }
@@ -70,7 +74,7 @@ class Fighter {
         faceOpp();
         if (inp.guard && this.y <= 0) { this.state = 'guard'; this.guardT = 0; this.bstun = 0; this.vx = 0; break; }
         if (this.tryCommands(inp, B)) break;
-        if (inp.jump) { if (this.team === 0) Buf.clear(); this.vy = 880; this.state = 'air'; this.airAtk = 0; Sound.play('jump'); dust(this.x, 4); break; }
+        if (inp.jump) { if (this.team === 0) Buf.clear(); this.vy = 880; this.state = 'air'; this.airAtk = 0; Sound.play('jump'); Voice.say(this, 'jump', 0.2); dust(this.x, 4); break; }
         const mx = Math.abs(inp.mx) > 0.15 ? inp.mx : 0;
         this.vx = mx * sp;
         this.state = mx ? 'walk' : 'idle';
@@ -116,7 +120,7 @@ class Fighter {
           for (let i = 0; i < 10; i++) FX.add({ type: 'ink', x: this.x + rand(-30, 30), y: GROUND - 6, vx: rand(-420, 420), vy: rand(-620, -200), g: 1800, life: rand(0.8, 1.3), size: rand(2.5, 5.5), color: INK });
           if (B) { B.shake = Math.max(B.shake, 14); B.hitstop = Math.max(B.hitstop, 0.06); }
         }
-        else if (this.state === 'launched') { this.state = 'down'; this.t = 0; this.vx *= 0.3; dust(this.x, 10); Sound.play('land'); if (B) B.shake = Math.max(B.shake, 6); }
+        else if (this.state === 'launched') { this.state = 'down'; this.t = 0; this.vx *= 0.3; dust(this.x, 10); Sound.play('land'); Voice.say(this, 'knockdown', 0.85); if (B) B.shake = Math.max(B.shake, 6); }
         else if (this.state === 'ko') { dust(this.x, 12); Sound.play('land'); if (B) B.shake = Math.max(B.shake, 8); }
         else if (this.state === 'action' && (this.action.kind === 'air' || this.action.kind === 'air2')) { this.action = null; this.state = 'idle'; dust(this.x, 3); }
         else if (this.state === 'action' && this.action.kind === 'slam' && !this.action.landed) {

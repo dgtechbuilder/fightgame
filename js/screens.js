@@ -411,7 +411,11 @@ const Lobby = {
       fhit(257, y, 360, 42, fn);
     };
     row(60, 'Display name', Save.data.player, () => askText('Your display name', Save.data.player, 14, (v) => { Save.data.player = v; Save.store(); }), true);
-    row(106, 'Sound', Sound.on ? 'On' : 'Off', () => { Sound.on = !Sound.on; Save.data.sound = Sound.on; Save.store(); Sound.play('ui'); });
+    // Sound cycles On (effects + voices) -> Effects only -> Off
+    row(106, 'Sound', !Sound.on ? 'Off' : Voice.on ? 'On' : 'Effects only', () => {
+      if (Sound.on && Voice.on) Voice.on = false; else if (Sound.on) Sound.on = false; else { Sound.on = true; Voice.on = true; }
+      Save.data.sound = Sound.on; Save.data.voices = Voice.on; Save.store(); Sound.play('ui');
+    });
     row(152, 'Quick battle foes', DIFFS[Save.data.diff], () => { Save.data.diff = (Save.data.diff + 1) % 3; Save.store(); Sound.play('ui'); });
     row(198, 'Effects', Quality.label(), () => { Quality.cycle(); Sound.play('ui'); });
     // Flat, Key light, Fill + rim, Glow + fog (js/lighting.js); saved on this device

@@ -58,7 +58,7 @@ const Battle = {
     nx.trail.length = 0;
     const o = this.opp(nx); if (o) nx.facing = o.x > nx.x ? 1 : -1;
     T.swapCd = forced ? 1.5 : 6;
-    spawnFX(nx.x); Sound.play('swap');
+    spawnFX(nx.x); Sound.play('swap'); Voice.say(nx, 'cry', 0.85, 0.12);
     if (t === 0) this.resetCombo();
   },
   resetCombo() { if (this.combo.dmg > 0) this.lastComboDmg = this.combo.dmg; this.combo.n = 0; this.combo.t = 0; this.combo.moves = []; this.combo.rank = 0; this.combo.dmg = 0; },
@@ -177,20 +177,25 @@ const Battle = {
     const hy = h.hy || 125, hx = def.x - dir * 10, sy = GROUND - def.y - hy;
     this.hitFX(att, def, h, dmg, dir, hx, sy);
     if (att.team === 0) this.comboEvent(att, h);
-    if (def.action && def.action.kind === 'ult') return true;
+    if (def.action && def.action.kind === 'ult') { Voice.say(def, 'hurt', 0.5); return true; }
     def.facing = -dir;
+    // voice: pain cries scale with the hit (js/voice.js)
+    const big = h.heavy || h.fin;
     const pop = h.pop || (def.y > 0 ? (h.airPop || Math.max(def.vy, 300)) : 0);
     if (def.hp <= 0) {
       def.state = 'ko'; def.t = 0; def.vy = 520; def.vx = dir * 280; def.action = null;
-      this.slow = 0.9; this.koBanner = { t: 0 }; Sound.play('ko'); this.shake = 16;
+      this.slow = 0.9; this.koBanner = { t: 0 }; Sound.play('ko'); Voice.say(def, 'ko'); this.shake = 16;
       FX.add({ type: 'ring', x: def.x, y: sy, life: 0.5, size: 20, r1: 180, w: 10, color: att.E.light });
     } else if (h.spike) {
       def.state = 'launched'; def.t = 0; def.vy = -1100; def.y = Math.max(def.y, 1); def.vx = dir * 60; def.bounce = true;
+      Voice.say(def, 'hurtHeavy');
     } else if (def.y > 0 || pop) {
       def.state = 'launched'; def.t = 0; def.vy = pop; def.vx = dir * Math.max(h.kb * 0.6, 80); def.bounce = false;
+      Voice.say(def, big ? 'hurtHeavy' : 'launched', big || h.launcher ? 1 : 0.6);
       if (h.launcher) { Sound.play('launch'); for (let i = 0; i < 2; i++) FX.add({ type: 'ring', x: def.x, y: sy + 40 - i * 50, vy: -400, life: 0.35, size: 16, r1: 60, flat: 0.3, w: 5, color: att.E.light }); }
     } else {
       def.state = 'hurt'; def.stun = h.stun || 0.3; def.vx = dir * h.kb; def.t = 0;
+      Voice.say(def, big ? 'hurtHeavy' : 'hurt', big ? 1 : 0.75);
     }
     return true;
   },
@@ -209,6 +214,7 @@ const Battle = {
       Sound.play('parry');
       if (!h.proj && att.onField && !(att.action && att.action.kind === 'ult')) {
         att.action = null; att.trail.length = 0; att.state = 'hurt'; att.stun = 0.55; att.t = 0; att.vx = -att.facing * 140;
+        Voice.say(att, 'parried', 0.8, 0.05);
       }
       return true;
     }
@@ -223,13 +229,13 @@ const Battle = {
       FX.add({ type: 'ring', x: hx, y: sy, life: 0.45, size: 20, r1: 160, w: 10, color: '#ff5a3a' });
       FX.add({ type: 'text', x: def.x, y: sy - 80, text: 'GUARD BREAK!', size: 44, font: BRUSH, lw: 7, pop: 8, rise: 20, color: '#ff8a5a', life: 0.9 });
       this.hitstop = Math.max(this.hitstop, 0.14); this.shake = Math.max(this.shake, 12);
-      Sound.play('guardBreak');
+      Sound.play('guardBreak'); Voice.say(def, 'guardBreak');
       return true;
     }
     FX.add({ type: 'ring', x: hx, y: sy, life: 0.18, size: 10, r1: 70, w: 6, color: def.E.light });
     def.bstun = Math.min(0.32, 0.1 + (h.stun || 0.3) * 0.35); def.vx = dir * Math.min(420, 90 + (h.kb || 0) * 0.45);
     this.hitstop = Math.max(this.hitstop, h.heavy ? 0.06 : 0.035); this.shake = Math.max(this.shake, h.heavy ? 5 : 2);
-    Sound.play('block');
+    Sound.play('block'); Voice.say(def, 'block', 0.3);
     return true;
   },
   spawnProj(f) {
@@ -286,7 +292,7 @@ const Battle = {
     if (this.hitstop > 0) { this.hitstop -= dt; FX.update(dt * 0.25); return; }
     if (this.slow > 0) { this.slow -= dt; dt *= 0.35; }
     this.pt += dt;
-    if (this.phase === 'intro' && this.pt > (this.introLen || 0.9)) { this.phase = 'banner'; this.pt = 0; Sound.play('fight'); }
+    if (this.phase === 'intro' && this.pt > (this.introLen || 0.9)) { this.phase = 'banner'; this.pt = 0; Sound.play('fight'); Voice.say(this.active(0), 'cry', 1, 0.15); Voice.say(this.active(1), 'cry', 1, 0.55); }
     else if (this.phase === 'banner' && this.pt > 1.1) { this.phase = 'play'; this.pt = 0; }
     const play = this.phase === 'play';
     const P = this.active(0), E = this.active(1);
@@ -366,6 +372,7 @@ const Battle = {
     Save.data.coins += coins; Save.data.gems += gems;
     this.result = { win, draw: winner === -1, timeout: !!timeout, shown: false, time: this.time, combo: this.maxCombo, coins, gems };
     if (win) { Save.data.wins++; Daily.bump('win'); }
+    if (winner >= 0) Voice.say(this.active(winner), 'win', 1, 0.9);
     Daily.bump('combo', this.maxCombo);
     Save.data.best = Math.max(Save.data.best, this.maxCombo); Save.store();
   },
