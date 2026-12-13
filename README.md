@@ -61,7 +61,7 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
 
   `js/lighting.js` owns the looks (`LIGHTING_LOOKS`, `getLighting()`, `setLighting(id)`, and `applyLighting(stage)`, which `Battle.draw` calls each frame); the choice is kept in `localStorage` under `inkblade-lighting`, and a missing or unknown value means Fill + rim. Glows are cached sprites drawn with additive blending and the fog is cached gradients, so no look allocates per frame. Low effects quality keeps its flat backdrop and plain fighters in every look; there, Glow + fog keeps the sprite glows (capped lower) and lays one fog band over the painting.
 - **Effects quality**: auto, high or low, in Settings. Auto drops to low if a battle runs slowly. Press F (or add `?fps` to the URL) for an FPS meter.
-- Sound effects are synthesised with WebAudio. The only asset files are the two character pictures in `assets/fighters/`. Progress is saved in `localStorage`.
+- Sound effects and character voices are synthesised with WebAudio (voices use formant synthesis: every fighter grunts when hit, cries out when launched or knocked down, screams on KO, shouts on big attacks, skills and ults, and laughs on a win). Settings > Sound cycles On, Effects only (no voices) and Off. The only asset files are the two character pictures in `assets/fighters/`. Progress is saved in `localStorage`.
 
 ## Controls
 
@@ -106,6 +106,7 @@ The game is split into plain scripts in `js/`, loaded in order by `index.html`. 
 | File | What's in it |
 | --- | --- |
 | `js/core.js` | utilities, canvas sizing and safe areas, save data, effects quality, synthesised audio |
+| `js/voice.js` | character voices: per-fighter voice profiles and formant-synthesised reaction lines (hurt, launched, knockdown, KO, attack, skill, ult, win) |
 | `js/lighting.js` | the lighting looks (Flat, Key light, Fill + rim, Glow + fog): the look table, saving the choice, shading and rim numbers for the fighters, stage key light and fog, and glow sprites |
 | `js/data.js` | elements, skills, projectiles, pose keyframes and attack timings |
 | `js/rig.js` | the procedural character rig: skeleton, body parts, heads, weapons, and the lit render (shading and rim light) |
