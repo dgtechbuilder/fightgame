@@ -22,7 +22,8 @@ const Battle = {
     this.pu = null; this.bossBanner = null; this.introLen = 0.9; this.campN = -1;
     this.teams[0].f.forEach((f, k) => { const st = heroStats(order[k]); f.pow = st.pow; f.breath = st.breathK; f.maxHp = f.hp = f.hpShow = st.hp; });
     this.diff = diff; this.dmgMul = [0.75, 1, 1.18][diff];
-    this.ai = new AI(diff);
+    this.ai = stage ? new AI(diff) : new RivalAI(diff, this.rematch); // named AI rivals in quick battle and training (rivals.js)
+    this.rematch = null;
     // story: one enemy from the campaign, with its own stage, powers and style (campaign.js)
     if (stage) setupCampaignFight(this, stage);
     this.proj = []; this.strikes = [];
@@ -186,6 +187,10 @@ const Battle = {
       FX.add({ type: 'ring', x: def.x, y: sy, life: 0.5, size: 20, r1: 180, w: 10, color: att.E.light });
     } else if (h.spike) {
       def.state = 'launched'; def.t = 0; def.vy = -1100; def.y = Math.max(def.y, 1); def.vx = dir * 60; def.bounce = true;
+    } else if (this.ai.p && def.y <= 0 && !pop && def.comboHits > 9) {
+      // quick battle: a string that never leaves the ground ends in a knock-down, so holding forward and
+      // mashing against a wall can't lock either fighter for a whole health bar
+      def.state = 'launched'; def.t = 0; def.vy = 420; def.vx = dir * 420; def.bounce = false;
     } else if (def.y > 0 || pop) {
       def.state = 'launched'; def.t = 0; def.vy = pop; def.vx = dir * Math.max(h.kb * 0.6, 80); def.bounce = false;
       if (h.launcher) { Sound.play('launch'); for (let i = 0; i < 2; i++) FX.add({ type: 'ring', x: def.x, y: sy + 40 - i * 50, vy: -400, life: 0.35, size: 16, r1: 60, flat: 0.3, w: 5, color: att.E.light }); }
@@ -262,6 +267,7 @@ const Battle = {
   },
   update(dt) {
     if (this.paused) return;
+    if (this.ai.tick) this.ai.tick(dt, this);
     this.time += dt;
     if (this.flash > 0) this.flash -= dt;
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 60);
@@ -554,6 +560,7 @@ const Battle = {
     this.drawHUD(c);
     this.drawClock(c);
     if (this.phase !== 'end' && this.phase !== 'story') this.drawControls(c);
+    if (this.ai.draw && !this.training) this.ai.draw(c, this.active(1));
     this.drawBanners(c);
     if (this.phase === 'story' && !this.paused) drawStoryCard(c, this);
     if (this.paused) this.drawPause(c);
@@ -585,7 +592,7 @@ const Battle = {
       c.fillRect(L ? X(ex) : X(ex) - ew * ep, ey, ew * ep, eh);
       label(c, String(Math.floor(f.energy)), X(ex + ew / 2), ey + 3.8, 6.5, { weight: 600 });
       // player tag
-      const tag = side === 0 ? Save.data.player : this.stage ? `${f.boss ? 'BOSS  ' : ''}Chapter ${this.stage.ch + 1}-${this.stage.lv + 1}` : `CPU ${DIFFS[this.diff]}`;
+      const tag = side === 0 ? Save.data.player : this.stage ? `${f.boss ? 'BOSS  ' : ''}Chapter ${this.stage.ch + 1}-${this.stage.lv + 1}` : `${this.ai.p.name} · AI`;
       if (L) { kenyaFlag(c, 120, 78); label(c, tag, 143, 85, 12, { font: OJ, align: 'left', ls: 0.3 }); }
       else { kenyaFlag(c, 874 - 139, 78); label(c, tag, 874 - 143, 85, 12, { font: OJ, align: 'right', ls: 0.3 }); }
       // portrait + reserves
@@ -610,7 +617,7 @@ const Battle = {
         }
         if (side === 0) {
           fhitC(rx, ry, 18, () => this.trySwap(0, ri));
-          if (!isTouch) label(c, ri ? 'E' : 'Q', rx + (ri ? 10 : -10), ry + 14, 9, { color: '#ffe36b', font: OJ });
+          if (!isTouch) label(c, kl(ri ? 'E' : 'Q'), rx + (ri ? 10 : -10), ry + 14, 9, { color: '#ffe36b', font: OJ });
         }
       });
     }
@@ -630,7 +637,7 @@ const Battle = {
     if (this.training) {
       brushBand(c, W / 2 - 150, 212, 300, 80, 'rgba(14,10,20,0.8)', 77);
       text(c, 'TRAINING', W / 2, 230, 22, '#ffe36b', { lw: 4 });
-      text(c, `DUMMY: ${DUMMY_MODES[this.dummy]}${isTouch ? '' : '  (T)'}`, W / 2, 254, 20, '#ffffff', { lw: 3 });
+      text(c, `DUMMY: ${DUMMY_MODES[this.dummy]}${isTouch ? '' : `  (${kl('T')})`}`, W / 2, 254, 20, '#ffffff', { lw: 3 });
       const dmg = this.combo.dmg || this.lastComboDmg;
       text(c, dmg ? `${this.combo.dmg ? 'COMBO' : 'LAST COMBO'}  ${dmg} DMG` : 'HIT THE DUMMY', W / 2, 277, 17, 'rgba(255,240,210,0.9)', { lw: 3 });
       UI.add({ x: W / 2 - 150, y: 212, w: 300, h: 80, fn: () => this.cycleDummy() });
@@ -711,15 +718,15 @@ const Battle = {
     const kx = bx + Touch.mx * R * (active ? 0.7 : 0), ky = by + Touch.my * R * (active ? 0.7 : 0);
     c.beginPath(); c.arc(kx, ky, R * 0.44, 0, TAU); c.fillStyle = 'rgba(70,70,80,0.55)'; c.fill(); c.lineWidth = 4; c.strokeStyle = 'rgba(255,255,255,0.7)'; c.stroke();
     c.beginPath(); c.arc(kx, ky, R * 0.34, 0, TAU); c.fillStyle = '#ffffff'; c.fill();
-    if (!isTouch) text(c, 'A / D  move   W  jump   S  guard', bx, by + R + 16, 16, 'rgba(255,255,255,0.75)', { lw: 3 });
+    if (!isTouch) text(c, Pad.active ? `Stick  move   ${kl('W')}  jump   ${kl('S')}  guard` : 'A / D  move   W  jump   S  guard', 14, by + R + 16, 16, 'rgba(255,255,255,0.75)', { lw: 3, align: 'left' });
     // attack
     const A = CTRL.atk, pressed = Touch.atkId !== null || Keys.down.KeyJ;
     c.globalAlpha = pressed ? 1 : this.ctrlAlpha(A);
     c.beginPath(); c.arc(A.x, A.y, A.r, 0, TAU); c.fillStyle = pressed ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.14)'; c.fill(); c.lineWidth = 5; c.strokeStyle = 'rgba(255,255,255,0.7)'; c.stroke();
     fistIcon(c, A.x, A.y + 2, A.r / 54);
-    if (!isTouch) text(c, 'J', A.x + A.r * 0.75, A.y + A.r * 0.75, 22, '#ffe36b');
+    if (!isTouch) text(c, kl('J'), A.x + A.r * 0.75, A.y + A.r * 0.75, 22, '#ffe36b');
     // skills
-    const keys = ['K', 'L', 'U', 'I'];
+    const keys = ['K', 'L', 'U', 'I'].map(kl);
     for (let i = 0; i < 4; i++) {
       const s = CTRL.s[i], type = P.def.skills[i][0], cd = Math.max(0, P.cd[i]);
       c.globalAlpha = this.ctrlAlpha(s);
@@ -728,11 +735,11 @@ const Battle = {
     // dash
     const D = CTRL.dash;
     c.globalAlpha = this.ctrlAlpha(D);
-    this.skillButton(c, D.x, D.y, D.r, { light: '#fff6c4', main: '#ffcc33', dark: '#d07a00' }, () => stickIcon(c, D.x, D.y + 2, D.r / 40, 'run'), Math.max(0, P.dashCd), 0.85, isTouch ? null : 'SHIFT');
+    this.skillButton(c, D.x, D.y, D.r, { light: '#fff6c4', main: '#ffcc33', dark: '#d07a00' }, () => stickIcon(c, D.x, D.y + 2, D.r / 40, 'run'), Math.max(0, P.dashCd), 0.85, isTouch ? null : kl('SHIFT'));
     // guard (hold)
     const G = CTRL.guard, guarding = Touch.guardId !== null || P.state === 'guard';
     c.globalAlpha = guarding ? 1 : this.ctrlAlpha(G);
-    this.skillButton(c, G.x, G.y, G.r, guarding ? { light: '#ffffff', main: '#cfe6ff', dark: '#5a7fae' } : { light: '#e8f1ff', main: '#8fb2dc', dark: '#34507a' }, () => shieldIcon(c, G.x, G.y, G.r * 0.62), 0, 1, isTouch ? null : 'S');
+    this.skillButton(c, G.x, G.y, G.r, guarding ? { light: '#ffffff', main: '#cfe6ff', dark: '#5a7fae' } : { light: '#e8f1ff', main: '#8fb2dc', dark: '#34507a' }, () => shieldIcon(c, G.x, G.y, G.r * 0.62), 0, 1, isTouch ? null : kl('S'));
     // ultimate
     const U = CTRL.ult, ready = P.energy >= 100;
     c.globalAlpha = this.ctrlAlpha(U, 8);
@@ -744,7 +751,7 @@ const Battle = {
     stickIcon(c, U.x, U.y + 4, U.r / 36, 'power', ready ? '#1d2a6a' : '#3a3a44');
     c.beginPath(); c.arc(U.x, U.y, U.r * 0.95, -Math.PI / 2, -Math.PI / 2 + TAU * (P.energy / 100)); c.lineWidth = 6; c.strokeStyle = ready ? '#ffffff' : '#4fb0ff'; c.stroke();
     c.restore();
-    if (!isTouch) text(c, 'O', U.x + U.r * 0.8, U.y + U.r * 0.85, 20, '#ffe36b');
+    if (!isTouch) text(c, kl('O'), U.x + U.r * 0.8, U.y + U.r * 0.85, 20, '#ffe36b');
     c.restore();
   },
   skillButton(c, x, y, r, E, glyph, cd, cdMax, key) {
@@ -828,7 +835,7 @@ const Battle = {
     fButton(c, 312, y + 9, 251, 50, 'RESUME', 'green', () => this.togglePause());
     fButton(c, 312, y + 67, 251, 50, 'QUIT', 'red', () => { Sound.play('ui'); this.quit(); });
     fButton(c, 312, y + 125, 251, 50, 'HELP', 'orange', () => { this.help = true; Sound.play('ui'); });
-    if (!isTouch) label(c, 'P / Esc to resume', 438, y0 + h + 12, 9, { weight: 500, color: 'rgba(255,255,255,0.6)' });
+    if (!isTouch) label(c, Pad.active ? `${Pad.name(9)} to resume` : 'P / Esc to resume', 438, y0 + h + 12, 9, { weight: 500, color: 'rgba(255,255,255,0.6)' });
     fend(c);
   },
   drawHelp(c) {
@@ -839,15 +846,16 @@ const Battle = {
     t('CONTROLS', 186, 66, { size: 12, weight: 700 });
     const rows = isTouch
       ? [['Move', 'left stick'], ['Jump', 'push stick up'], ['Guard', 'pull stick down'], ['Attack', 'fist (hold to combo)'], ['Skills', 'four round buttons'], ['Dash', 'runner'], ['Ultimate', 'star button (100 energy)'], ['Tag in', 'tap a small portrait']]
+      : Pad.active ? [['Move', 'left stick'], ['Jump', kl('W')], ['Guard', `${kl('S')} (just before a hit to parry)`], ['Attack', `${kl('J')} (hold to combo)`], ['Skills', ['K', 'L', 'U', 'I'].map(kl).join('  ')], ['Dash', kl('Shift')], ['Ultimate', `${kl('O')} (100 energy)`], ['Tag in', 'd-pad up / down'], ['Pause', Pad.name(9)]]
       : [['Move', 'A / D'], ['Jump', 'W'], ['Guard', 'S (just before a hit to parry)'], ['Attack', 'J (hold to combo)'], ['Skills', 'K  L  U  I'], ['Dash', 'Shift'], ['Ultimate', 'O (100 energy)'], ['Tag in', 'Q / E'], ['Pause', 'P or Esc']];
     rows.forEach(([a, b], k) => { t(a, 186, 86 + k * 15.5); t(b, 250, 86 + k * 15.5, { weight: 500 }); });
     const P = this.active(0);
     t(`${dispName(P.def)} SKILLS`, 186, 232, { size: 12, weight: 700 });
     P.def.skills.forEach((s, k) => t(`${s[1]}  ·  ${SKILLS[s[0]].cd}s`, 186, 252 + k * 16, { weight: 500 }));
     t(`Ultimate: ${P.def.ult}`, 186, 318, { weight: 600 });
-    const atk = isTouch ? 'Fist' : 'J', fw = isTouch ? 'stick toward' : 'toward', bw = isTouch ? 'stick away' : 'away', jmp = isTouch ? 'stick up' : 'W', dsh = isTouch ? 'Runner' : 'Shift';
+    const atk = isTouch ? 'Fist' : kl('J'), fw = isTouch ? 'stick toward' : 'toward', bw = isTouch ? 'stick away' : 'away', jmp = isTouch ? 'stick up' : kl('W'), dsh = isTouch ? 'Runner' : kl('Shift');
     t('COMBOS', 444, 66, { size: 12, weight: 700 });
-    [['Triple Cut', `${atk} ${atk} ${atk}`], ['Piercing Lunge', `${atk} ${atk}, ${fw} + ${atk}`], ['Rising Slash', `${atk} ${atk}, ${bw} + ${atk}`], ['Sky Rave', `Rising Slash, ${jmp}, ${atk} x3`], ['Meteor Drop', `in the air: ${atk} x3`], ['Gale Slash', `${dsh} then ${atk}`], ['Skill Cancel', 'any hit into a skill'], ['Parry', isTouch ? 'shield (or stick down) just before a hit' : 'S just before a hit']]
+    [['Triple Cut', `${atk} ${atk} ${atk}`], ['Piercing Lunge', `${atk} ${atk}, ${fw} + ${atk}`], ['Rising Slash', `${atk} ${atk}, ${bw} + ${atk}`], ['Sky Rave', `Rising Slash, ${jmp}, ${atk} x3`], ['Meteor Drop', `in the air: ${atk} x3`], ['Gale Slash', `${dsh} then ${atk}`], ['Skill Cancel', 'any hit into a skill'], ['Parry', isTouch ? 'shield (or stick down) just before a hit' : `${kl('S')} just before a hit`]]
       .forEach(([a, b], k) => { t(a, 444, 86 + k * 28); t(b, 444, 99 + k * 28, { weight: 500, color: '#6a4a2a' }); });
     fButton(c, 312, 342, 251, 42, 'BACK', 'orange', () => { this.help = false; Sound.play('ui'); });
   },
@@ -870,13 +878,14 @@ const Battle = {
     text(c, `${r.timeout ? 'TIME OUT' : 'TIME'} ${m}:${String(s).padStart(2, '0')}     BEST COMBO ${r.combo}     WINS ${Save.data.wins}`, W / 2, 282, 28, '#ffffff');
     text(c, `+${r.coins} COINS${r.gems ? `    +${r.gems} GEMS` : ''}`, W / 2, 326, 26, '#ffd23a');
     if (this.campN >= 0) text(c, campaignResultLine(this), W / 2, 238, 24, '#ffe9b0');
+    if (this.ai.record && !this.training) text(c, this.ai.record, W / 2, 238, 24, '#ffe9b0');
     const st = this.stage;
     if (st) {
       const next = r.win ? (st.lv < LEVELS - 1 ? { ch: st.ch, lv: st.lv + 1 } : st.ch < CHAPTERS - 1 ? { ch: st.ch + 1, lv: 0 } : null) : null;
       this.overlayButton(c, W / 2 - 340, 372, 310, 74, next ? 'NEXT' : 'RETRY', () => { Sound.play('ui'); if (next) Game.toBattle(next); else this.init(this.order, this.diff, st); }, true);
       this.overlayButton(c, W / 2 + 30, 372, 310, 74, 'ROADMAP', () => { Sound.play('ui'); Game.go('roadmap', next ? next.ch : st.ch); }, false);
     } else {
-      this.overlayButton(c, W / 2 - 340, 372, 310, 74, 'REMATCH', () => { Sound.play('ui'); this.init(this.order, this.diff); }, true);
+      this.overlayButton(c, W / 2 - 340, 372, 310, 74, 'REMATCH', () => { Sound.play('ui'); this.rematch = this.ai.p.id; this.init(this.order, this.diff); }, true);
       this.overlayButton(c, W / 2 + 30, 372, 310, 74, 'LOBBY', () => { Sound.play('ui'); Game.toLobby(); }, false);
     }
     c.globalAlpha = 1;

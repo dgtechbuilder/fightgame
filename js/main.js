@@ -32,6 +32,7 @@ function frame(now) {
   ctx.setTransform(view.dpr * view.s, 0, 0, view.dpr * view.s, view.dpr * view.x, view.dpr * view.y);
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
   if (S) S.draw(ctx); else drawLoading(ctx);
+  PadUI.draw(ctx);
   Toast.draw(ctx);
   ctx.restore();
   if (Quality.showFps || Quality.notice > 0) {

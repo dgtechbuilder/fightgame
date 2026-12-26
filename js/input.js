@@ -13,6 +13,7 @@ const CTRL = (() => {
 window.addEventListener('keydown', (e) => {
   if (e.target && e.target.tagName === 'INPUT') return;
   Sound.init(); isTouch = false;
+  if (PadUI.key_(e)) { e.preventDefault(); return; }
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (!Keys.down[e.code]) Keys.pressed[e.code] = true;
   Keys.down[e.code] = true;
