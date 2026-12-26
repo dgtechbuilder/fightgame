@@ -306,7 +306,7 @@ function drawStoryCard(c, B) {
   label(c, 'STYLE', 306, y, 10, { align: 'left', color: '#9a1a0a', shadow: false });
   label(c, `${S.label}: ${S.text}`, 366, y, 10, { align: 'left', color: '#1a1208', shadow: false, weight: 500 });
   fButton(c, 467, 322, 170, 44, 'FIGHT', 'red', () => B.beginFight());
-  label(c, isTouch ? 'Tap anywhere to fight' : 'Press Enter or tap to fight', 380, 344, 9, { weight: 500, color: 'rgba(255,255,255,0.7)' });
+  label(c, isTouch ? 'Tap anywhere to fight' : Pad.active ? `Press ${Pad.okName()} to fight` : 'Press Enter or tap to fight', 380, 344, 9, { weight: 500, color: 'rgba(255,255,255,0.7)' });
   if (lv === 0 && ch === 0) label(c, 'Defeat all 30 enemies to free the land', 437, 378, 9, { weight: 600, color: '#ffd36b' });
   fend(c);
   c.restore();
