@@ -72,7 +72,7 @@ let isTouch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').mat
 
 // ============================================================== save
 const Save = {
-  data: { wins: 0, best: 0, diff: 1, sound: true, order: [0, 1, 2], quality: 'auto',
+  data: { wins: 0, best: 0, diff: 1, sound: true, voices: true, order: [0, 1, 2], quality: 'auto',
     coins: 100, gems: 100, owned: [0, 1, 2], levels: {}, player: 'Player123', names: {}, story: [], daily: null, offerEnd: 0, offerBought: false, adsRemoved: false },
   load() { try { const s = JSON.parse(localStorage.getItem('inkblade-save') || 'null'); if (s) Object.assign(this.data, s); } catch (e) { /* storage unavailable */ } },
   store() { try { localStorage.setItem('inkblade-save', JSON.stringify(this.data)); } catch (e) { /* storage unavailable */ } },
@@ -107,21 +107,24 @@ const Sound = {
     if (this.ac) { if (this.ac.state === 'suspended') this.ac.resume(); return; }
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
-      this.ac = new AC();
-      // master -> compressor (keeps stacked hits punchy without clipping)
-      const comp = this.ac.createDynamicsCompressor();
-      comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 5; comp.attack.value = 0.002; comp.release.value = 0.18;
-      comp.connect(this.ac.destination);
-      this.master = this.ac.createGain(); this.master.gain.value = 0.5; this.master.connect(comp);
-      const len = this.ac.sampleRate; const b = this.ac.createBuffer(1, len, this.ac.sampleRate); const d = b.getChannelData(0);
-      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-      this.noise = b;
-      // small generated room reverb, used as a send for big impacts
-      const rl = Math.floor(this.ac.sampleRate * 1.1), ir = this.ac.createBuffer(2, rl, this.ac.sampleRate);
-      for (let ch = 0; ch < 2; ch++) { const id = ir.getChannelData(ch); for (let i = 0; i < rl; i++) id[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / rl, 3.2); }
-      const conv = this.ac.createConvolver(); conv.buffer = ir;
-      this.wet = this.ac.createGain(); this.wet.gain.value = 0.55; this.wet.connect(conv); conv.connect(this.master);
+      this.ac = new AC(); this.graph();
     } catch (e) { this.ac = null; }
+  },
+  // master bus, noise buffer and reverb send on this.ac (split out so tests can render offline)
+  graph() {
+    // master -> compressor (keeps stacked hits punchy without clipping)
+    const comp = this.ac.createDynamicsCompressor();
+    comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 5; comp.attack.value = 0.002; comp.release.value = 0.18;
+    comp.connect(this.ac.destination);
+    this.master = this.ac.createGain(); this.master.gain.value = 0.5; this.master.connect(comp);
+    const len = this.ac.sampleRate; const b = this.ac.createBuffer(1, len, this.ac.sampleRate); const d = b.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    this.noise = b;
+    // small generated room reverb, used as a send for big impacts
+    const rl = Math.floor(this.ac.sampleRate * 1.1), ir = this.ac.createBuffer(2, rl, this.ac.sampleRate);
+    for (let ch = 0; ch < 2; ch++) { const id = ir.getChannelData(ch); for (let i = 0; i < rl; i++) id[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / rl, 3.2); }
+    const conv = this.ac.createConvolver(); conv.buffer = ir;
+    this.wet = this.ac.createGain(); this.wet.gain.value = 0.55; this.wet.connect(conv); conv.connect(this.master);
   },
   env(g, t, a, peak, dec) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + dec); },
   out(g) { g.connect(this.master); if (this.send > 0) { const s = this.ac.createGain(); s.gain.value = this.send; g.connect(s); s.connect(this.wet); } },

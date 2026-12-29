@@ -71,7 +71,9 @@ try {
     check('desktop: time-out ends the match', !!(await page.evaluate(() => window.__inkblade.Battle.result)) && errors.length === 0, errors.at(-1));
 
     // Power-ups: one drops onto the player and is picked up; the others apply their effect.
-    await page.evaluate(() => window.__inkblade.Game.toBattle());
+    // training dummy on STAND: this checks that touch input lands hits, so a foe that randomly guards or backs off
+    // (versus AI) made it fail now and then
+    await page.evaluate(() => window.__inkblade.Game.toBattle(null, 'training'));
     await page.waitForFunction(() => window.__inkblade.Battle.phase === 'play', null, { timeout: 10000 });
     await page.evaluate(() => { const I = window.__inkblade, B = I.Battle; B.pu = B.pu || { next: 999, item: null, pop: null }; B.pu.next = 999; I.spawnPowerup(B, 'drum', B.active(0).x); });
     await page.waitForFunction(() => { const f = window.__inkblade.Battle.active(0); return !!(f.buff && f.buff.k === 'drum'); }, null, { timeout: 6000 }).catch(() => {});
@@ -189,7 +191,9 @@ try {
     const lookIds = await page.evaluate(() => window.__inkblade.LIGHTING_LOOKS.map((l) => `${l.id}:${l.label}`).join(','));
     check('desktop: four lighting looks in order', lookIds === 'flat:Flat,key:Key light,rim:Fill + rim,glow:Glow + fog', lookIds);
     check('desktop: Fill + rim is the default look', (await page.evaluate(() => window.__inkblade.getLighting())) === 'rim');
-    await page.evaluate(() => window.__inkblade.Game.toBattle());
+    // training dummy on STAND: this checks that touch input lands hits, so a foe that randomly guards or backs off
+    // (versus AI) made it fail now and then
+    await page.evaluate(() => window.__inkblade.Game.toBattle(null, 'training'));
     await page.waitForFunction(() => window.__inkblade.Battle.phase === 'play', null, { timeout: 10000 });
     for (const q of ['high', 'low']) {
       await page.evaluate((q) => window.__inkblade.Quality.set(q), q);
@@ -233,7 +237,9 @@ try {
   {
     const { context, page, errors } = await open(browser, { viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
     await page.evaluate(() => window.__inkblade.Game.go('lobby')); await sleep(250);
-    await page.evaluate(() => window.__inkblade.Game.toBattle());
+    // training dummy on STAND: this checks that touch input lands hits, so a foe that randomly guards or backs off
+    // (versus AI) made it fail now and then
+    await page.evaluate(() => window.__inkblade.Game.toBattle(null, 'training'));
     await page.waitForFunction(() => window.__inkblade.Battle.phase === 'play', null, { timeout: 10000 });
     const at = (name) => page.evaluate((n) => { const { view, CTRL } = window.__inkblade; const b = CTRL[n]; return { x: view.x + b.x * view.s, y: view.y + b.y * view.s }; }, name);
     const atk = await at('atk');
