@@ -122,3 +122,9 @@ The game is split into plain scripts in `js/`, loaded in order by `index.html`. 
 | `js/campaign.js` | the story campaign: 6 chapters, 30 enemies with stories, powers and fighting styles, the story scene before each fight |
 | `js/powerups.js` | African power-ups that drop onto the stage: spawning, pickup, timed effects and their drawn icons |
 | `js/main.js` | scene switching, the main loop, the `window.__inkblade` test hook and boot |
+
+## Game controllers
+
+Connect a controller and press any button: Xbox, PlayStation, Nintendo Switch, 8BitDo and other USB pads, and clip-on phone
+controllers all work, with the right button names on screen. Select (or F2) lists the controls and sets up a controller whose
+buttons come out mixed up. Keyboard and touch still work, and the game pauses if a controller drops out. `js/pad.js` reads the controllers and `js/pads.js` is this game's mapping.

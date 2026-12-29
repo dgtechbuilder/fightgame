@@ -17,7 +17,7 @@ const Title = {
     this.crowd.forEach((f) => { c.fillStyle = 'rgba(0,10,5,0.35)'; c.beginPath(); c.ellipse(f.x, f.gy, 40 * f.S, 7 * f.S, 0, 0, TAU); c.fill(); renderFighter(c, f, { gy: f.gy, S: f.S }); });
     const g = c.createLinearGradient(0, 300, 0, 402); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.65)'); c.fillStyle = g; c.fillRect(0, 300, 874, 102);
     c.save(); c.globalAlpha = 0.75 + 0.25 * Math.sin(this.t * 4);
-    label(c, 'TAP TO PLAY', 437, 372, 22, { font: OJ, ls: 3, stroke: '#1a1a1a', lw: 4 });
+    label(c, isTouch ? 'TAP TO PLAY' : Pad.active ? `PRESS ${Pad.okName()}` : 'PRESS ENTER OR CLICK', 437, 372, 22, { font: OJ, ls: 3, stroke: '#1a1a1a', lw: 4 });
     c.restore();
     fend(c);
     UI.add({ x: 0, y: 0, w: W, h: H, fn: () => { Sound.play('ui'); Game.go('lobby'); } });
@@ -345,7 +345,7 @@ const Lobby = {
     c.restore();
     fhit(740, 292, 95, 86, () => this.start());
     this.menuItem(c, 787, 232, ['TRAINING'], (x, y) => stickIcon(c, x, y + 1, 0.55, 'run', '#ffe58a'), () => this.start('training'));
-    if (!isTouch) label(c, 'Enter to start  ·  T for training  ·  click a hero to make them lead', 437, 392, 9, { weight: 500, color: 'rgba(255,240,210,0.75)' });
+    if (!isTouch) label(c, Pad.active ? `${Pad.name(9)} to start  ·  stick and ${Pad.okName()} to choose  ·  ${Pad.name(8)} for controls` : 'Enter to start  ·  arrows to choose  ·  T for training  ·  F2 for controls', 437, 392, 9, { weight: 500, color: 'rgba(255,240,210,0.75)' });
     if (this.modal) { UI.reset(); UI.add({ x: 0, y: 0, w: W, h: H, fn: () => {} }); this[`draw_${this.modal}`](c); }
     fend(c);
   },
@@ -416,7 +416,7 @@ const Lobby = {
       if (Sound.on && Voice.on) Voice.on = false; else if (Sound.on) Sound.on = false; else { Sound.on = true; Voice.on = true; }
       Save.data.sound = Sound.on; Save.data.voices = Voice.on; Save.store(); Sound.play('ui');
     });
-    row(152, 'Quick battle foes', DIFFS[Save.data.diff], () => { Save.data.diff = (Save.data.diff + 1) % 3; Save.store(); Sound.play('ui'); });
+    row(152, 'AI rivals', DIFFS[Save.data.diff], () => { Save.data.diff = (Save.data.diff + 1) % 3; Save.store(); Sound.play('ui'); });
     row(198, 'Effects', Quality.label(), () => { Quality.cycle(); Sound.play('ui'); });
     // Flat, Key light, Fill + rim, Glow + fog (js/lighting.js); saved on this device
     row(244, 'Lighting', Lighting.label(), () => { Lighting.cycle(); Sound.play('ui'); });
