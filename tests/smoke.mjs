@@ -154,8 +154,22 @@ try {
     await page.evaluate(() => window.__inkblade.Game.toBattle({ ch: 0, lv: 4 }));
     await page.waitForFunction(() => window.__inkblade.Battle.phase === 'story', null, { timeout: 10000 });
     await sleep(400);
+    // inside a chapter you pick a boon first; the same tap must not also start the fight
+    const offer = await page.evaluate(() => { const b = window.__inkblade.Battle.boonOffer; return b && b.length === 3 && new Set(b.map((o) => o.tag)).size; });
+    await page.screenshot({ path: join(SHOTS, 'boon-pick.png') });
+    await page.mouse.click(640, 300); await sleep(200);
+    const picked1 = await page.evaluate(() => { const B = window.__inkblade.Battle; return !B.boonOffer && B.boons.length === 1 && B.phase === 'story'; });
+    check('desktop: pick one of three boons before a later story fight', offer === 3 && picked1 && errors.length === 0, errors.at(-1));
     await page.mouse.click(640, 300);
     await page.waitForFunction(() => window.__inkblade.Battle.phase === 'play', null, { timeout: 10000 });
+    // a boss shows a skill before it comes out, and a hit during that warning stops it
+    const tell = await page.evaluate(() => {
+      const B = window.__inkblade.Battle, e = B.active(1), P = B.active(0);
+      e.state = 'idle'; e.y = 0; e.inv = 0; e.startSkill(0, B); const warned = e.state === 'tell' && !e.action;
+      e.x = P.x + 90; B.applyHit(P, e, { dmg: 10, kb: 60, stun: 0.3 }); e.update(1 / 60, { skill: [] }, P, B);
+      return { warned, stopped: !e.tell && e.state !== 'action' };
+    });
+    check('desktop: boss skills warn first and can be stopped', tell.warned && tell.stopped && errors.length === 0, JSON.stringify(tell));
     const bossOk = await page.evaluate(() => { const I = window.__inkblade, f = I.Battle.teams[1].f[0]; return !!(f.boss && f.boss.name === I.ENEMIES[4].name && f.size > 1); });
     check('desktop: chapter boss leads the boss fight', bossOk && errors.length === 0, errors.at(-1));
     await page.evaluate(() => { const I = window.__inkblade, f = I.Battle.active(1); f.hp = Math.floor(f.maxHp * 0.4); });
@@ -166,7 +180,7 @@ try {
     // Every enemy: the fight starts and each of its powers fires without errors.
     const fired = [];
     for (let n = 0; n < 30; n++) {
-      await page.evaluate((n) => { const I = window.__inkblade; I.Game.toBattle({ ch: Math.floor(n / 5), lv: n % 5 }); I.Battle.beginFight(); }, n);
+      await page.evaluate((n) => { const I = window.__inkblade; I.Game.toBattle({ ch: Math.floor(n / 5), lv: n % 5 }); I.Battle.boonOffer = null; I.Battle.beginFight(); }, n);
       await page.waitForFunction(() => window.__inkblade.Battle.phase === 'play', null, { timeout: 10000 });
       await page.evaluate(() => {
         const B = window.__inkblade.Battle, e = B.active(1);
@@ -233,7 +247,7 @@ try {
     // the Lighting row in Settings cycles the look (Fill + rim -> Glow + fog)
     await page.evaluate(() => { const I = window.__inkblade; I.setLighting('rim'); I.Game.go('lobby'); I.Lobby.show('settings'); });
     await sleep(250);
-    { const K = 1280 / 874, OY = (600 - 402 * K) / 2; await page.mouse.click(437 * K, (244 + 21) * K + OY); }
+    { const K = 1280 / 874, OY = (600 - 402 * K) / 2; await page.mouse.click(437 * K, (222 + 21) * K + OY); }
     await sleep(150);
     await page.screenshot({ path: join(SHOTS, 'settings-lighting.png') });
     check('desktop: Settings Lighting row cycles the look', (await page.evaluate(() => window.__inkblade.getLighting())) === 'glow' && errors.length === 0, errors.at(-1));

@@ -26,6 +26,7 @@ const Battle = {
     this.rematch = null;
     // story: one enemy from the campaign, with its own stage, powers and style (campaign.js)
     if (stage) setupCampaignFight(this, stage);
+    this.boonQ = []; this.boonN = 0; Boons.begin(this, stage); // story boons (boons.js)
     this.proj = []; this.strikes = [];
     this.phase = stage ? 'story' : 'intro'; this.pt = 0; this.time = 0; this.hitstop = 0; this.shake = 0; this.slow = 0; this.flash = 0;
     this.cine = null; this.ultBanner = null; this.koBanner = null; this.cam = { z: 1, x: W / 2, y: H / 2 };
@@ -40,7 +41,7 @@ const Battle = {
   opp(f) { return this.active(1 - f.team); },
   reserves(t) { const T = this.teams[t]; return [0, 1, 2].filter((i) => i !== T.active && i < T.f.length); },
   // story scene -> fight: the intro and FIGHT banner play as usual
-  beginFight() { if (this.phase !== 'story') return; this.phase = 'intro'; this.pt = 0; Sound.play('ui'); },
+  beginFight() { if (this.phase !== 'story' || this.boonOffer) return; this.phase = 'intro'; this.pt = 0; Sound.play('ui'); },
   togglePause() { if (this.phase === 'end') return; this.paused = !this.paused; this.help = false; Sound.play('ui'); },
   trySwap(t, ri) {
     const T = this.teams[t], cur = T.f[T.active], idx = this.reserves(t)[ri];
@@ -58,7 +59,7 @@ const Battle = {
     Object.assign(nx, { x: clamp(cur.x, LEFT, RIGHT), y: 0, vx: 0, vy: 0, state: 'enter', t: 0, inv: 0.7, onField: true, fade: 0, action: null, stun: 0 });
     nx.trail.length = 0;
     const o = this.opp(nx); if (o) nx.facing = o.x > nx.x ? 1 : -1;
-    T.swapCd = forced ? 1.5 : 6;
+    T.swapCd = forced ? 1.5 : t === 0 && Boons.has(this, 'tag') ? 3 : 6; if (t === 0) nx.freshT = 4;
     spawnFX(nx.x); Sound.play('swap'); Voice.say(nx, 'cry', 0.85, 0.12);
     if (t === 0) this.resetCombo();
   },
@@ -130,6 +131,7 @@ const Battle = {
     this.shake = Math.max(this.shake, fin ? 14 : heavy ? 10 : 4);
     this.punch = Math.max(this.punch, fin ? 0.08 : heavy ? 0.05 : 0.018); this.punchX = hx; this.punchY = sy;
     if (fin) { this.flash = Math.max(this.flash, 0.1); this.flashColor = '#ffffff'; }
+    if (heavy) Feel.kick(dir, 0, fin ? 16 : 9); // the view goes the way the blow went
     if (def.team === 0 && heavy) this.hurtVig = 0.5;
     def.squash = heavy ? 1 : 0.6;
     // sound: body + edge + element layers
@@ -168,9 +170,9 @@ const Battle = {
     }
     // light damage scaling on long combos keeps juggles from running away
     const scale = Math.max(0.55, 1 - Math.max(0, def.comboHits - 5) * 0.04);
-    const dmg = Math.max(1, Math.round(h.dmg * scale * att.pow * (att.team === 1 ? this.dmgMul : 1) * puDamage(att, def) * campDamage(att, def) * rand(0.92, 1.08)));
+    const dmg = Math.max(1, Math.round(h.dmg * scale * att.pow * (att.team === 1 ? this.dmgMul : 1) * puDamage(att, def) * campDamage(att, def) * Boons.damage(this, att, def, h) * rand(0.92, 1.08)));
     def.hp = Math.max(this.training ? 1 : 0, def.hp - dmg); def.hitFlash = 0.1; def.comboHits++; def.lastHit = this.time;
-    campaignOnHit(this, att, def, dmg, h);
+    campaignOnHit(this, att, def, dmg, h); Boons.onHit(this, att, def, dmg, h);
     if (att.team === 0) this.combo.dmg += dmg;
     if (def.action && def.action.kind === 'ult') { /* super armor during ult */ } else { def.action = null; def.trail.length = 0; }
     const dir = h.dir || (h.aoe ? Math.sign(def.x - att.x) || att.facing : att.facing);
@@ -217,7 +219,7 @@ const Battle = {
       FX.add({ type: 'star', x: hx, y: sy, size: 80, color: def.E.light, rot: rand(0, TAU), life: 0.22 });
       FX.add({ type: 'text', x: def.x, y: sy - 70, text: 'PARRY!', size: 46, font: BRUSH, lw: 7, pop: 8, rise: 20, color: '#ffffff', life: 0.7 });
       this.hitstop = Math.max(this.hitstop, 0.12); this.flash = Math.max(this.flash, 0.06); this.flashColor = '#ffffff';
-      Sound.play('parry');
+      Sound.play('parry'); Boons.onParry(this, def);
       if (!h.proj && att.onField && !(att.action && att.action.kind === 'ult')) {
         att.action = null; att.trail.length = 0; att.state = 'hurt'; att.stun = 0.55; att.t = 0; att.vx = -att.facing * 140;
         Voice.say(att, 'parried', 0.8, 0.05);
@@ -225,7 +227,7 @@ const Battle = {
       return true;
     }
     const chip = Math.max(1, Math.round(h.dmg * (isUlt ? GUARD.chip * 2.5 : GUARD.chip) * (att.team === 1 ? this.dmgMul : 1)));
-    def.hp = Math.max(1, def.hp - chip);
+    if (!(def.team === 0 && Boons.has(this, 'parry'))) def.hp = Math.max(1, def.hp - chip);
     def.guard -= h.dmg * (isUlt ? GUARD.ultCost : GUARD.cost);
     att.energy = Math.min(100, att.energy + chip * 0.5); def.energy = Math.min(100, def.energy + h.dmg * 0.08);
     emit(att.el, hx, sy, 5, 260);
@@ -274,6 +276,7 @@ const Battle = {
   },
   update(dt) {
     if (this.paused) return;
+    Feel.update(dt);
     if (this.ai.tick) this.ai.tick(dt, this);
     this.time += dt;
     if (this.flash > 0) this.flash -= dt;
@@ -341,7 +344,7 @@ const Battle = {
       if (T.swapCd > 0) T.swapCd -= dt;
       T.f.forEach((f, i) => { if (i !== T.active && f.hp > 0) { f.hp = Math.min(f.maxHp, f.hp + 10 * dt); f.hpShow = Math.max(f.hpShow, f.hp); f.anim += dt; for (let k = 0; k < 4; k++) if (f.cd[k] > 0) f.cd[k] -= dt; } });
     }
-    if (play) { updateBosses(this, dt); campaignTick(this, dt); }
+    if (play) { updateBosses(this, dt); campaignTick(this, dt); Boons.tick(this, dt); }
     updatePowerups(this, dt);
     if (this.combo.t > 0) {
       this.combo.t -= dt;
@@ -493,7 +496,7 @@ const Battle = {
     const glowCopy = (a) => { c.save(); c.globalAlpha = a; c.globalCompositeOperation = 'lighter'; if (lit.img) lit.img(c); else renderFighter(c, f, { noFlash: true }); c.restore(); };
     if (f.inv > 0 && f.state === 'idle' && Math.floor(f.inv * 20) % 2) glowCopy(0.25);
     f.hitFlash = flash;
-    drawBuff(c, f, this.time); drawCampMarks(c, f, this.time);
+    drawBuff(c, f, this.time); drawCampMarks(c, f, this.time); drawTell(c, f);
     if (flash > 0) glowCopy(0.9);
   },
   // Guard shield in front of a guarding fighter, and a small guard meter under anyone whose guard is not full.
@@ -516,7 +519,7 @@ const Battle = {
     }
   },
   draw(c) {
-    const sx = this.shake ? rand(-this.shake, this.shake) : 0, sy = this.shake ? rand(-this.shake, this.shake) * 0.6 : 0;
+    const sk = Feel.shake(this.shake), sx = (sk ? rand(-sk, sk) : 0) - Feel.kx, sy = sk ? rand(-sk, sk) * 0.6 : 0;
     c.save();
     c.translate(W / 2 + sx, H / 2 + sy); c.scale(this.cam.z, this.cam.z); c.translate(-this.cam.x, -this.cam.y);
     const LT = applyLighting(this.bgCh), glow = LT.glow.strength > 0; // the lighting look for this frame (js/lighting.js)
@@ -559,7 +562,7 @@ const Battle = {
     if (glow) drawGlowOver(c, this, LT);
     c.restore();
     drawStageForeground(c, this.bgCh, this.cam.x, this.cam.z);
-    if (this.flash > 0) { c.fillStyle = rgba(this.flashColor || '#ffffff', clamp(this.flash, 0, 0.35) * 1.6); c.fillRect(0, 0, W, H); }
+    if (this.flash > 0 && Feel.level) { c.fillStyle = rgba(this.flashColor || '#ffffff', Feel.flash(clamp(this.flash, 0, 0.35) * 1.6)); c.fillRect(0, 0, W, H); }
     if (this.hurtVig > 0) {
       const g = c.createRadialGradient(W / 2, H / 2, 260, W / 2, H / 2, 760); g.addColorStop(0, 'rgba(255,30,20,0)'); g.addColorStop(1, `rgba(255,30,20,${0.55 * this.hurtVig})`);
       c.fillStyle = g; c.fillRect(0, 0, W, H);
@@ -570,6 +573,7 @@ const Battle = {
     if (this.phase !== 'end' && this.phase !== 'story') this.drawControls(c);
     if (this.ai.draw && !this.training) this.ai.draw(c, this.active(1));
     this.drawBanners(c);
+    drawBoonRow(c, this);
     if (this.phase === 'story' && !this.paused) drawStoryCard(c, this);
     if (this.paused) this.drawPause(c);
     if (this.phase === 'end' && this.result.shown) this.drawResult(c);
@@ -883,8 +887,8 @@ const Battle = {
     c.restore();
     c.globalAlpha = k;
     const m = Math.floor(r.time / 60), s = Math.floor(r.time % 60);
-    text(c, `${r.timeout ? 'TIME OUT' : 'TIME'} ${m}:${String(s).padStart(2, '0')}     BEST COMBO ${r.combo}     WINS ${Save.data.wins}`, W / 2, 282, 28, '#ffffff');
-    text(c, `+${r.coins} COINS${r.gems ? `    +${r.gems} GEMS` : ''}`, W / 2, 326, 26, '#ffd23a');
+    text(c, `${r.timeout ? 'TIME OUT' : 'TIME'} ${m}:${String(s).padStart(2, '0')}     BEST COMBO ${r.combo}     ${r.win || r.draw || this.training ? `WINS ${Save.data.wins}` : `+${r.coins} COINS`}`, W / 2, 282, 28, '#ffffff');
+    if (!drawCloseBar(c, this)) text(c, `+${r.coins} COINS${r.gems ? `    +${r.gems} GEMS` : ''}`, W / 2, 326, 26, '#ffd23a');
     if (this.campN >= 0) text(c, campaignResultLine(this), W / 2, 238, 24, '#ffe9b0');
     if (this.ai.record && !this.training) text(c, this.ai.record, W / 2, 238, 24, '#ffe9b0');
     const st = this.stage;

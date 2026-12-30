@@ -278,6 +278,7 @@ function drawCampaignOverlay(c, B) {
 
 // ============================================================== story scene before each fight
 function drawStoryCard(c, B) {
+  if (B.boonOffer) { drawBoonPick(c, B); return; }
   const n = B.campN, e = ENEMIES[n], ch = Math.floor(n / LEVELS), lv = n % LEVELS, f = B.teams[1].f[0];
   const k = easeOut(clamp(B.pt / 0.35, 0, 1));
   UI.add({ x: 0, y: 0, w: W, h: H, fn: () => B.beginFight() });
