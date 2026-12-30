@@ -27,6 +27,7 @@ class Fighter {
     if (VOICE_ATK[kind]) Voice.say(this, VOICE_ATK[kind][0], VOICE_ATK[kind][1]);
     if (this.team === 0) Buf.clear(); this.action = Object.assign({ kind, t: 0, done: [], flags: {} }, extra || {}); this.state = 'action'; this.t = 0; this.trail.length = 0; }
   startSkill(i, B) {
+    if (bossTell(this, i)) return; // bosses show the skill first (boons.js)
     const type = this.def.skills[i][0];
     this.cd[i] = this.cdMax[i]; this.start(type, { hover: this.y > 0 && (type === 'burst' || type === 'wave' || type === 'rain') });
     Sound.play('skill'); Voice.say(this, 'skill', 0.8);
@@ -45,7 +46,7 @@ class Fighter {
     for (let i = 0; i < 4; i++) if (inp.skill[i] && this.cd[i] <= 0) { this.startSkill(i, B); return true; }
     if (inp.dash && this.dashCd <= 0) {
       const dir = Math.abs(inp.mx) > 0.2 ? Math.sign(inp.mx) : this.facing;
-      this.start('dash', { dir }); this.dashCd = 0.85; this.inv = 0.2; Sound.play('dash'); if (this.y <= 0) dust(this.x, 5);
+      this.start('dash', { dir }); this.dashCd = this.team === 0 && Boons.has(B, 'cheetah') ? 0.55 : 0.85; this.stepT = 1.2; this.inv = 0.2; Sound.play('dash'); if (this.y <= 0) dust(this.x, 5);
       return true;
     }
     if (inp.atk) {
@@ -55,6 +56,7 @@ class Fighter {
     return false;
   }
   update(dt, inp, opp, B) {
+    bossTellTick(this, dt, B);
     this.anim += dt; this.t += dt;
     for (let i = 0; i < 4; i++) if (this.cd[i] > 0) this.cd[i] -= dt;
     if (this.dashCd > 0) this.dashCd -= dt;
@@ -97,6 +99,7 @@ class Fighter {
         if (!inp.guard) { this.state = 'idle'; break; }
         if (inp.atk || inp.dash || inp.ult || inp.skill.some(Boolean)) this.tryCommands(inp, B);
         break;
+      case 'tell': faceOpp(); break;
       case 'hurt': this.stun -= dt; this.vx = approach(this.vx, 0, 1400 * dt); if (this.stun <= 0) this.state = this.y > 0 ? 'air' : 'idle'; break;
       case 'down': this.vx = approach(this.vx, 0, 1200 * dt); if (this.t > 0.6) { this.state = 'idle'; this.inv = 0.45; } break;
       case 'ko': if (this.y <= 0) this.vx = approach(this.vx, 0, 900 * dt); break;

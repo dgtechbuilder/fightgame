@@ -403,25 +403,27 @@ const Lobby = {
   draw_settings(c) {
     this.frame(c, 'SETTINGS', 237, 34, 400, 346);
     const row = (y, name, val, fn, pencil) => {
-      creamBox(c, 257, y, 360, 42);
+      creamBox(c, 257, y, 360, 39);
       label(c, name, 273, y + 21, 13, { align: 'left', color: '#1a1208', shadow: false });
-      rrect(c, 447, y + 7, 154, 28, 4); c.fillStyle = 'rgba(0,0,0,0.1)'; c.fill();
+      rrect(c, 447, y + 6, 154, 28, 4); c.fillStyle = 'rgba(0,0,0,0.1)'; c.fill();
       label(c, val, 459, y + 21, 12, { align: 'left', color: '#111111', shadow: false, weight: 600 });
       if (pencil) pencilIcon(c, 586, y + 21); else { c.fillStyle = '#111111'; c.beginPath(); c.moveTo(583, y + 16); c.lineTo(591, y + 21); c.lineTo(583, y + 26); c.closePath(); c.fill(); }
       fhit(257, y, 360, 42, fn);
     };
-    row(60, 'Display name', Save.data.player, () => askText('Your display name', Save.data.player, 14, (v) => { Save.data.player = v; Save.store(); }), true);
+    row(54, 'Display name', Save.data.player, () => askText('Your display name', Save.data.player, 14, (v) => { Save.data.player = v; Save.store(); }), true);
     // Sound cycles On (effects + voices) -> Effects only -> Off
-    row(106, 'Sound', !Sound.on ? 'Off' : Voice.on ? 'On' : 'Effects only', () => {
+    row(96, 'Sound', !Sound.on ? 'Off' : Voice.on ? 'On' : 'Effects only', () => {
       if (Sound.on && Voice.on) Voice.on = false; else if (Sound.on) Sound.on = false; else { Sound.on = true; Voice.on = true; }
       Save.data.sound = Sound.on; Save.data.voices = Voice.on; Save.store(); Sound.play('ui');
     });
-    row(152, 'AI rivals', DIFFS[Save.data.diff], () => { Save.data.diff = (Save.data.diff + 1) % 3; Save.store(); Sound.play('ui'); });
-    row(198, 'Effects', Quality.label(), () => { Quality.cycle(); Sound.play('ui'); });
+    row(138, 'AI rivals', DIFFS[Save.data.diff], () => { Save.data.diff = (Save.data.diff + 1) % 3; Save.store(); Sound.play('ui'); });
+    row(180, 'Effects', Quality.label(), () => { Quality.cycle(); Sound.play('ui'); });
     // Flat, Key light, Fill + rim, Glow + fog (js/lighting.js); saved on this device
-    row(244, 'Lighting', Lighting.label(), () => { Lighting.cycle(); Sound.play('ui'); });
-    creamBox(c, 257, 296, 360, 60, 0.8);
-    label(c, `Wins ${Save.data.wins}   ·   Best combo ${Save.data.best} hits`, 437, 314, 12, { color: '#1a1208', shadow: false });
-    label(c, `Story: ${Save.data.story.reduce((a, b) => a + b, 0)} of ${CHAPTERS * LEVELS} fights won`, 437, 336, 12, { color: '#1a1208', shadow: false });
+    row(222, 'Lighting', Lighting.label(), () => { Lighting.cycle(); Sound.play('ui'); });
+    // screen shake, flashes and camera nudges (js/feel.js)
+    row(264, 'Screen shake', Feel.name, () => { Feel.cycle(); Sound.play('ui'); });
+    creamBox(c, 257, 308, 360, 52, 0.8);
+    label(c, `Wins ${Save.data.wins}   ·   Best combo ${Save.data.best} hits`, 437, 324, 12, { color: '#1a1208', shadow: false });
+    label(c, `Story: ${Save.data.story.reduce((a, b) => a + b, 0)} of ${CHAPTERS * LEVELS} fights won`, 437, 344, 12, { color: '#1a1208', shadow: false });
   },
 };
