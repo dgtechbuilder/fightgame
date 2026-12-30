@@ -17,7 +17,7 @@ const bossIndex = (ch) => Math.max(0, ROSTER.findIndex((d) => d.id === BOSSES[ch
 // A boss fighter: its own copy of the base fighter's def (so enrage can speed it up without touching the roster).
 function makeBoss(ch, team) {
   const B = BOSSES[ch % BOSSES.length], base = ROSTER[bossIndex(ch)];
-  const def = Object.assign({}, base, { name: B.name, title: B.title, look: Object.assign({}, base.look, B.look) });
+  const def = Object.assign({}, base, { name: B.name, title: B.title, puppet: false, look: Object.assign({}, base.look, B.look) });
   const f = new Fighter(def, team);
   f.size = B.size; f.boss = { name: B.name, title: B.title, ch, enraged: false };
   return f;

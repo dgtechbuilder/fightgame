@@ -435,6 +435,7 @@ function drawHead(c, L, hx, hy, r, facing, tilt, t, sw, part, E, mood) {
 }
 const WEAPON_LEN = { odachi: 118, katana: 92, saber: 88, club: 82, sickle: 62, staff: 112, spear: 112, axe: 74, oshe: 70, musket: 110, whip: 96 };
 function weaponPoints(sk, L) {
+  if (sk.blade) return sk.blade; // paper characters (js/puppet.js) know where their blade is
   const d = [Math.sin(sk.w) * sk.facing, Math.cos(sk.w)], h = sk.hF, S = sk.S;
   const len = WEAPON_LEN[L.weapon] || 30;
   return [[h[0] + d[0] * len * 0.35 * S, h[1] + d[1] * len * 0.35 * S], [h[0] + d[0] * len * S, h[1] + d[1] * len * S]];
@@ -569,7 +570,8 @@ function drawBody(c, f, sk, o = {}) {
 function renderFighter(c, f, o = {}) {
   const pose = fighterPose(f);
   const sk = skel(f.x, o.gy ?? GROUND, f.y, pose, f.facing, (o.S || 1) * (f.size || 1));
-  if (f.def.sprite) drawSprite(c, f, sk, pose, o); else drawBody(c, f, sk, o);
+  if (hasPuppet(f.def)) drawPuppet(c, f, pupSkel(f, sk, o.gy ?? GROUND), o);
+  else if (f.def.sprite) drawSprite(c, f, sk, pose, o); else drawBody(c, f, sk, o);
   return sk;
 }
 // Lit fighter: the 2D rig drawn with a sense of volume. The fighter is drawn once into an offscreen picture, then
@@ -589,9 +591,11 @@ function renderFighterLit(c, f, LT, res) {
   if (Quality.low || !LT || !LT.shade || f.fade <= 0) return { sk: renderFighter(c, f), img: null };
   const s = f.size || 1, pose = fighterPose(f), sk = skel(f.x, GROUND, f.y, pose, f.facing, s);
   // the picture only needs to cover the fighter: the joints (and weapon) plus room for hair, hats and squash
+  const paper = hasPuppet(f.def); if (paper) pupSkel(f, sk, GROUND);
   let x0, y0, bw, bh;
   const turned = f.state === 'down' || f.state === 'ko' || f.state === 'launched';
-  if (turned) { bw = 560 * s; bh = 470 * s; x0 = f.x - bw / 2; y0 = GROUND - f.y - 360 * s; }
+  if (paper) { bw = (turned ? 540 : 430) * s; bh = (turned ? 480 : 360) * s; x0 = f.x - bw / 2; y0 = GROUND - f.y - (turned ? 380 : 330) * s; }
+  else if (turned) { bw = 560 * s; bh = 470 * s; x0 = f.x - bw / 2; y0 = GROUND - f.y - 360 * s; }
   else if (f.def.sprite) { bw = 330 * s; bh = 340 * s; x0 = f.x - bw / 2; y0 = GROUND - f.y - 300 * s; }
   else {
     const pts = [sk.hip, sk.chest, sk.head, sk.eF, sk.hF, sk.eB, sk.hB, sk.kF, sk.fF, sk.kB, sk.fB].concat(weaponPoints(sk, f.L));
@@ -604,7 +608,7 @@ function renderFighterLit(c, f, LT, res) {
   const off = litBuf('off', pw, ph), o = off.getContext('2d');
   o.setTransform(1, 0, 0, 1, 0, 0); o.clearRect(0, 0, pw + 2, ph + 2);
   o.setTransform(k, 0, 0, k, -x0 * k, -y0 * k);
-  if (f.def.sprite) drawSprite(o, f, sk, pose, {}); else drawBody(o, f, sk, {});
+  if (paper) drawPuppet(o, f, sk, {}); else if (f.def.sprite) drawSprite(o, f, sk, pose, {}); else drawBody(o, f, sk, {});
   const dir = LT.key.dir || 1, cy = GROUND - f.y;
   o.globalCompositeOperation = 'source-atop';
   // top to bottom: a touch of light on the head and shoulders, shadow pooling toward the feet

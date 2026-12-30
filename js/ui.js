@@ -66,6 +66,11 @@ function skillGlyph(c, type, x, y, r) {
 }
 function drawPortrait(c, f, cx, cy, r, facing) {
   c.save(); c.beginPath(); c.arc(cx, cy, r, 0, TAU); c.clip();
+  if (hasPuppet(f.def)) {
+    const g = c.createRadialGradient(cx, cy - r * 0.3, r * 0.1, cx, cy, r); g.addColorStop(0, shade(f.E.main, 0.45)); g.addColorStop(1, shade(f.E.dark, -0.35));
+    c.fillStyle = g; c.fillRect(cx - r, cy - r, r * 2, r * 2);
+    c.translate(cx, cy); c.scale(facing, 1); c.drawImage(puppetFace(f.def.id), -r, -r, r * 2, r * 2); c.restore(); return;
+  }
   if (f.def.sprite) {
     const g = c.createRadialGradient(cx, cy - r * 0.3, r * 0.1, cx, cy, r); g.addColorStop(0, shade(f.E.main, 0.45)); g.addColorStop(1, shade(f.E.dark, -0.35));
     c.fillStyle = g; c.fillRect(cx - r, cy - r, r * 2, r * 2);

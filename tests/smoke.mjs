@@ -55,7 +55,9 @@ try {
     await page.evaluate(() => { window.__inkblade.Battle.pu = { next: 999, item: null, pop: null }; }); // no heals while we measure damage
     const foeHp = () => page.evaluate(() => { const B = window.__inkblade.Battle; return B.teams[1].f.reduce((a, f) => a + Math.max(0, f.hp), 0); });
     const hp0 = await foeHp();
-    for (let i = 0; i < 40; i++) {
+    // The Hard foe blocks at random and can stop a whole round, so keep attacking for up to four rounds.
+    for (let i = 0; i < 160; i++) {
+      if (i && i % 40 === 0 && (await foeHp()) < hp0) break;
       await page.keyboard.down('KeyD'); await sleep(40); await page.keyboard.up('KeyD');
       await page.keyboard.press('KeyJ');
       if (i % 8 === 3) await page.keyboard.press(['KeyK', 'KeyL', 'KeyU', 'KeyI'][(i >> 3) % 4]);
@@ -94,13 +96,30 @@ try {
 
     // Roster: the African heroes and mythology fighters all draw on the Heroes screen.
     const ids = await page.evaluate(() => window.__inkblade.ROSTER.map((d) => d.id).join(','));
-    check('desktop: African roster loads', ids === 'mekatilili,nzinga,shaka,sango,mamiwata,anansi,amani,jabari', ids);
+    check('desktop: African roster loads', ids === 'mekatilili,nzinga,shaka,sango,mamiwata,anansi,amani,jabari,nyota', ids);
     await page.evaluate(() => window.__inkblade.Game.go('heroes'));
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 9; i++) {
       await page.evaluate((i) => window.__inkblade.Heroes.pick(i), i); await sleep(150);
       await page.screenshot({ path: join(SHOTS, `hero-${i + 1}.png`) });
     }
     check('desktop: every fighter draws', errors.length === 0, errors.at(-1));
+    // Paper characters: every roster fighter has one, and every state and attack frame gives a usable pose.
+    const paper = await page.evaluate(() => {
+      const bad = [], cv = document.createElement('canvas'), c = cv.getContext('2d'); cv.width = cv.height = 400;
+      for (const d of ROSTER) {
+        if (!hasPuppet(d)) { bad.push(d.id); continue; }
+        const f = new Fighter(d, 0); f.x = 200; f.onField = true;
+        const tryPose = (label) => {
+          c.clearRect(0, 0, 400, 400); const sk = renderFighter(c, f, { gy: 370, S: 1 });
+          if (![...sk.hF, ...sk.blade.flat()].every(Number.isFinite) || !c.getImageData(100, 100, 200, 270).data.some((v) => v)) bad.push(`${d.id} ${label}`);
+        };
+        for (const st of ['idle', 'enter', 'walk', 'air', 'hurt', 'launched', 'guard', 'down', 'ko', 'victory']) { f.state = st; f.t = 0.2; tryPose(st); }
+        f.state = 'action';
+        for (const kind of Object.keys(ACTIONS)) for (const k of [0, 0.3, 0.6, 1]) { f.action = { kind, t: ACTIONS[kind].dur * k, flags: {}, done: [] }; tryPose(kind); }
+      }
+      return bad;
+    });
+    check('desktop: paper characters pose in every state and attack', paper.length === 0 && errors.length === 0, errors.at(-1) || paper.slice(0, 5).join(', '));
 
     // Training: the dummy is never knocked out.
     await page.evaluate(() => window.__inkblade.Game.toBattle(null, 'training'));

@@ -2,16 +2,19 @@
 // Classic script (not a module): top-level names are shared with the other js/ files, loaded in order by index.html.
 'use strict';
 // ============================================================== profile + economy (local mock state, no real payments)
-// Dean's illustrated characters (image sprites in assets/fighters). Names, elements and skills are placeholders.
+// Dean's illustrated characters, drawn as paper puppets (js/puppet.js). Names, elements and skills are placeholders.
 const KIDS = [
-  { id: 'amani', name: 'AMANI', title: 'Puff Power', el: 'fire', hp: 940, speed: 1.06, sprite: { src: 'assets/fighters/amani.png', head: [150, 120, 80] },
+  { id: 'amani', name: 'AMANI', title: 'Puff Power', el: 'fire', hp: 940, speed: 1.06,
     look: { skin: '#a8603a', coat: '#f7a24a' }, skills: [['rush', 'Puff Dash'], ['wave', 'Sun Ball'], ['rise', 'Skip Up'], ['burst', 'Big Stomp']], ult: 'Sunshine Storm' },
-  { id: 'jabari', name: 'JABARI', title: 'Swift Runner', el: 'water', hp: 900, speed: 1.16, sprite: { src: 'assets/fighters/jabari.png', head: [160, 112, 76] },
+  { id: 'jabari', name: 'JABARI', title: 'Swift Runner', el: 'water', hp: 900, speed: 1.16,
     look: { skin: '#8a4a2a', coat: '#2a6af0' }, skills: [['rush', 'Sprint'], ['wave', 'Splash Shot'], ['rain', 'Rain Run'], ['burst', 'Wave Spin']], ult: 'Marathon Rush' },
+  { id: 'nyota', name: 'NYOTA', title: 'The Star Hood', el: 'blossom', hp: 950, speed: 1.08,
+    look: { skin: '#e8b691', coat: '#b14a34' }, skills: [['rush', 'Comet Dash'], ['wave', 'Shooting Star'], ['rain', 'Star Rain'], ['burst', 'Supernova']], ult: 'The Night Sky Falls' },
 ];
 const ROSTER = HEROES.concat(DEMONS, KIDS);
-KIDS.forEach((d) => { const im = new Image(); im.src = d.sprite.src; SPRITES[d.id] = im; });
-const spritesReady = Promise.all(KIDS.map((d) => new Promise((r) => { const im = SPRITES[d.id]; if (im.complete) r(); else { im.onload = r; im.onerror = r; } })));
+const PICTURED = ROSTER.filter((d) => d.sprite); // any fighter given a single picture instead of a rig (none now)
+PICTURED.forEach((d) => { const im = new Image(); im.src = d.sprite.src; SPRITES[d.id] = im; });
+const spritesReady = Promise.all(PICTURED.map((d) => new Promise((r) => { const im = SPRITES[d.id]; if (im.complete) r(); else { im.onload = r; im.onerror = r; } })));
 const META = {
   mekatilili: { region: 'East Africa', price: 0, desc: 'Mekatilili wa Menza rallied the Giriama of Kenya against colonial rule with a dance and a staff. She fights like the wind off the coast: quick, sweeping and impossible to silence.' },
   nzinga: { region: 'Central Africa', price: 0, desc: 'Queen Nzinga of Ndongo and Matamba held off an empire for forty years. She fights with a royal axe and the light of the sun, and never gives up ground.' },
@@ -21,6 +24,7 @@ const META = {
   anansi: { region: 'West Africa', price: 120, desc: 'Kwaku Anansi, the Akan spider who owns every story. He traps foes in silk, strikes from the shadows and always has one more trick.' },
   amani: { region: 'East Africa', price: 0, desc: 'A fearless kid with puff pigtails and a grin. Amani skips into range, stomps the ground and lights up the sky with a sunshine storm.' },
   jabari: { region: 'East Africa', price: 0, desc: 'The fastest kid in the village. Jabari never stops running: he darts in, splashes foes from range and is gone before they can swing back.' },
+  nyota: { region: 'East Africa', price: 0, desc: 'Nobody knows where Nyota came from, only that a star fell the same night. The star on that grey hood still glows, and it hits like a comet.' },
 };
 ROSTER.forEach((d) => Object.assign(d, META[d.id]));
 const REGIONS = ['West Africa', 'East Africa', 'Central Africa', 'Southern Africa'];

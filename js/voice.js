@@ -95,6 +95,7 @@ const VOICE_CAST = {
   // the two kids: bright, light child voices
   amani: { f0: 290, fs: 1.28, b: 0.25, g: 0, r: 0 },
   jabari: { f0: 270, fs: 1.26, b: 0.2, g: 0, r: 0 },
+  nyota: { f0: 255, fs: 1.24, b: 0.3, g: 0, r: 0 },
 };
 
 const Voice = {
