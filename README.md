@@ -48,6 +48,10 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
   - Powers: chains (slow), drain, volleys, cannon fire, lightning, armor, shield wall, lifesteal, haste, blink, poison, regeneration, ground quake, darkness and fury. Styles: rusher, brute, sniper, turtle, trickster and duelist
   - Every fight is on one of the seven African stages (Kushaba, Maji Falls, Pwani Coast, Mlima Pass, Jangwani, Msitu, Kilele). Looks use African hair (afro, braids, locs), gele headwraps, crowns, feathers, beads, cowries, and kente, kitenge, shuka and scale patterns.
   - Kids: Amani (fire) and Jabari (water), drawn from Dean's illustrations in `assets/fighters/`. They are image sprites animated with lean, bob and tilt rather than the procedural rig. Names, elements and skills are placeholders.
+- **Boons** (`js/boons.js`): from the second fight of each chapter you pick one of three boons, and keep them until the chapter ends. There are nine, and many set each other off: a Talking Drum echo or a Sango's Call bolt also burns if you hold Ember Ink. Each boon adds 7% to the enemy's health, so the chapter still builds to its boss.
+- **Boss wind-ups**: a chapter boss shows each skill before it comes out, with its own mark, sound and length (0.38 to 0.62 s). Hitting the boss during the warning stops the skill.
+- **Close finishes**: a defeat shows how much health the other side had left.
+- **Screen shake** (Settings, `js/feel.js`): Full, Gentle or Off. It also covers flashes and the small camera nudge on heavy hits. `feel.js` is shared with Kunta's other web games.
 - **Power-ups** drop onto the stage during fights (`js/powerups.js`): Baobab Fruit (heal), Cowrie Shells (+50 energy), and for 7 seconds Maasai Shield (40% less damage), Talking Drum (25% faster) and Spirit Mask (30% harder hits). Whichever fighter touches it first gets it.
 - **AI** opponent at three difficulty levels. It tags out when low on health, saves its ultimate, blocks (more often on harder levels) and pressures a guarding player with multi-hit skills.
 - **Lighting looks** (Settings > Lighting, saved on the device): four looks for the fights.

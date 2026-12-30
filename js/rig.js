@@ -531,6 +531,7 @@ function fighterPose(f) {
     case 'walk': return walkPose(f.walkP);
     case 'air': return f.vy > 0 ? POSES.air : lerpPose(POSES.air, POSES.fall, clamp(-f.vy / 600, 0, 1));
     case 'hurt': case 'launched': return POSES.hurt;
+    case 'tell': return lerpPose(idle, POSES.castWind, clamp(f.t / 0.16, 0, 1));
     case 'guard': return f.bstun > 0 ? lerpPose(POSES.guard, POSES.hurt, 0.25) : POSES.guard;
     case 'down': case 'ko': return POSES.down;
     case 'victory': return lerpPose(idle, POSES.victory, clamp(f.t / 0.3, 0, 1));
