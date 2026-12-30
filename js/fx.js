@@ -145,6 +145,7 @@ function drawFX(c, layer) {
       }
       case 'ghost': { // dash afterimage; image-sprite fighters have no rig colours, so draw their picture instead
         c.globalCompositeOperation = 'lighter'; const o = { alpha: 0.38 * a, noFlash: true };
+        if (hasPuppet(p.f.def)) { drawPuppetGhost(c, p, 0.38 * a); break; }
         if (p.f.def && p.f.def.sprite) drawSprite(c, p.f, p.sk, p.pose, o); else drawBody(c, p.f, p.sk, o); break;
       }
       case 'tele': {

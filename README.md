@@ -47,7 +47,9 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
   - Enemies are invaders, slavers, colonial officials and folklore spirits written as archetypes; none is a named real person, and no African people is cast as the enemy
   - Powers: chains (slow), drain, volleys, cannon fire, lightning, armor, shield wall, lifesteal, haste, blink, poison, regeneration, ground quake, darkness and fury. Styles: rusher, brute, sniper, turtle, trickster and duelist
   - Every fight is on one of the seven African stages (Kushaba, Maji Falls, Pwani Coast, Mlima Pass, Jangwani, Msitu, Kilele). Looks use African hair (afro, braids, locs), gele headwraps, crowns, feathers, beads, cowries, and kente, kitenge, shuka and scale patterns.
-  - Kids: Amani (fire) and Jabari (water), drawn from Dean's illustrations in `assets/fighters/`. They are image sprites animated with lean, bob and tilt rather than the procedural rig. Names, elements and skills are placeholders.
+  - Kids: Amani (fire) and Jabari (water), based on Dean's illustrations in `assets/fighters/`. Names, elements and skills are placeholders.
+  - Nyota, the Star Hood (sun, free): redrawn from Dean's reference illustration, signed HANI!FO. Name, story, element and skills are placeholders.
+- **Paper characters**: all nine playable fighters are flat 2D storybook art on a bone rig (`js/puppet.js`). Idle, walk, guard, hurt and win are hand-keyed moves; attacks, skills, air moves and knockdowns are worked out from the same `POSES` and `ACTIONS` as the drawn rig, so timing and reach are unchanged. Hair, hats and cloth trail with movement. Campaign enemies still use the drawn rig in `js/rig.js`. To change the art or moves, edit `tools/characters/cast.py`, `chars.py` or `rig.py`, then run `python3 tools/characters/export_game.py` (needs `pip install shapely numpy`). `build_blend.py` makes the matching Blender project from the same files (needs `pip install bpy`).
 - **Boons** (`js/boons.js`): from the second fight of each chapter you pick one of three boons, and keep them until the chapter ends. There are nine, and many set each other off: a Talking Drum echo or a Sango's Call bolt also burns if you hold Ember Ink. Each boon adds 7% to the enemy's health, so the chapter still builds to its boss.
 - **Boss wind-ups**: a chapter boss shows each skill before it comes out, with its own mark, sound and length (0.38 to 0.62 s). Hitting the boss during the warning stops the skill.
 - **Close finishes**: a defeat shows how much health the other side had left.
@@ -65,7 +67,7 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
 
   `js/lighting.js` owns the looks (`LIGHTING_LOOKS`, `getLighting()`, `setLighting(id)`, and `applyLighting(stage)`, which `Battle.draw` calls each frame); the choice is kept in `localStorage` under `inkblade-lighting`, and a missing or unknown value means Fill + rim. Glows are cached sprites drawn with additive blending and the fog is cached gradients, so no look allocates per frame. Low effects quality keeps its flat backdrop and plain fighters in every look; there, Glow + fog keeps the sprite glows (capped lower) and lays one fog band over the painting.
 - **Effects quality**: auto, high or low, in Settings. Auto drops to low if a battle runs slowly. Press F (or add `?fps` to the URL) for an FPS meter.
-- Sound effects and character voices are synthesised with WebAudio (voices use formant synthesis: every fighter grunts when hit, cries out when launched or knocked down, screams on KO, shouts on big attacks, skills and ults, and laughs on a win). Settings > Sound cycles On, Effects only (no voices) and Off. The only asset files are the two character pictures in `assets/fighters/`. Progress is saved in `localStorage`.
+- Sound effects and character voices are synthesised with WebAudio (voices use formant synthesis: every fighter grunts when hit, cries out when launched or knocked down, screams on KO, shouts on big attacks, skills and ults, and laughs on a win). Settings > Sound cycles On, Effects only (no voices) and Off. The two pictures in `assets/fighters/` are the source art for Amani and Jabari; the game no longer loads them. Progress is saved in `localStorage`.
 
 ## Controls
 
@@ -84,7 +86,7 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
 
 ## Testing
 
-`tests/smoke.mjs` plays the game in headless Chromium and fails on any JS error. It walks every screen, plays versus on Hard (attacks, skills, dash, guard, tag), forces a time-out, runs training, a power-up pickup, every fighter on the Heroes screen, each lighting look (on high and low effects, the Settings row, and the choice surviving a reload), the story scene and one-on-one campaign fights (all 30 enemies and their powers, a boss enrage), then plays a battle on an iPhone-sized touch screen using the on-screen stick and attack button. GitHub Actions runs it on every push and pull request (`.github/workflows/smoke.yml`).
+`tests/smoke.mjs` plays the game in headless Chromium and fails on any JS error. It walks every screen, plays versus on Hard (attacks, skills, dash, guard, tag), forces a time-out, runs training, a power-up pickup, every fighter on the Heroes screen, every paper character in every state and attack, each lighting look (on high and low effects, the Settings row, and the choice surviving a reload), the story scene and one-on-one campaign fights (all 30 enemies and their powers, a boss enrage), then plays a battle on an iPhone-sized touch screen using the on-screen stick and attack button. GitHub Actions runs it on every push and pull request (`.github/workflows/smoke.yml`).
 
 To run it yourself:
 
@@ -114,6 +116,8 @@ The game is split into plain scripts in `js/`, loaded in order by `index.html`. 
 | `js/lighting.js` | the lighting looks (Flat, Key light, Fill + rim, Glow + fog): the look table, saving the choice, shading and rim numbers for the fighters, stage key light and fog, and glow sprites |
 | `js/data.js` | elements, skills, projectiles, pose keyframes and attack timings |
 | `js/rig.js` | the procedural character rig: skeleton, body parts, heads, weapons, and the lit render (shading and rim light) |
+| `js/puppet.js` | the paper characters: turns fighter states and `POSES` into bone poses and draws the shapes, portraits and dash ghosts |
+| `js/puppet-data.js` | the paper characters' shapes, bones and moves (generated, don't edit by hand) |
 | `js/fx.js` | particles and hit effects |
 | `js/fighter.js` | `Fighter` state machine (including guard) and the `AI` opponent |
 | `js/input.js` | keyboard and touch input, on-screen control layout (`CTRL`) |

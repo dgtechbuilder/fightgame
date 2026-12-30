@@ -147,6 +147,7 @@ class Fighter {
     if (this.ghostT > 0) return;
     this.ghostT = rate;
     const proxy = { def: this.def, L: this.L, E: this.E, state: 'idle', x: this.x, y: this.y, t: 0, facing: this.facing, anim: this.anim, sway: this.sway, squash: 0, hitFlash: 0, fade: 1 };
+    if (hasPuppet(this.def)) proxy._pp = puppetPose(this);
     const pose = fighterPose(this), sk = skel(this.x, GROUND, this.y, pose, this.facing, 1);
     FX.add({ type: 'ghost', f: proxy, sk, pose, x: 0, y: 0, life: 0.25, layer: 'mid' });
   }

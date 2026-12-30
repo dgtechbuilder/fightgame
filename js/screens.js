@@ -6,7 +6,7 @@ const Title = {
   t: 0, crowd: [],
   open() {
     this.t = 0;
-    const L = [[3, 330, 300, 0.56, 1], [5, 544, 300, 0.56, -1], [2, 437, 292, 0.6, 1], [4, 245, 392, 0.7, 1], [1, 629, 392, 0.7, -1], [6, 140, 400, 0.72, 1], [7, 735, 400, 0.72, -1], [0, 437, 398, 0.78, 1]];
+    const L = [[3, 300, 300, 0.56, 1], [5, 574, 300, 0.56, -1], [2, 437, 292, 0.6, 1], [4, 240, 392, 0.7, 1], [1, 636, 392, 0.7, -1], [6, 140, 400, 0.72, 1], [7, 735, 400, 0.72, -1], [8, 505, 400, 0.74, -1], [0, 370, 398, 0.78, 1]];
     this.crowd = L.map(([i, x, gy, S, facing]) => { const f = new Fighter(ROSTER[i], 0); Object.assign(f, { x, facing, onField: true, gy, S }); return f; });
   },
   update(dt) { this.t += dt; this.crowd.forEach((f) => { f.anim += dt; }); },
@@ -52,7 +52,9 @@ const Shop = {
     Wallet.add('coins', coins); if (gems) Wallet.add('gems', gems);
     Toast.show(`${name} CHEST: +${coins} coins${gems ? ` +${gems} gems` : ''}`);
   },
-  card(c, x, y, title, art, price, fn, dim) {
+  card(c, x0, y0, title, art, price, fn, dim, k = 1) { // k shrinks the card so longer rows fit
+    const x = 0, y = 0;
+    c.save(); c.translate(x0, y0); c.scale(k, k);
     c.fillStyle = '#1b130c'; rrect(c, x, y, 126, 133, 4); c.fill(); c.lineWidth = 1; c.strokeStyle = '#000000'; c.stroke();
     c.save(); rrect(c, x + 4, y + 4, 118, 94, 3); c.clip(); c.fillStyle = '#fbeccf'; c.fillRect(x + 4, y + 4, 118, 94);
     art(x + 63, y + 4); c.restore();
@@ -60,7 +62,8 @@ const Shop = {
     c.strokeStyle = 'rgba(255,255,255,0.08)'; for (let i = 0; i < 4; i++) { c.beginPath(); c.moveTo(x + 6, y + 104 + i * 6); c.lineTo(x + 120, y + 104 + i * 6); c.stroke(); }
     price(x + 63, y + 117);
     if (dim) { c.fillStyle = 'rgba(0,0,0,0.35)'; rrect(c, x, y, 126, 133, 4); c.fill(); }
-    fhit(x, y, 126, 133, fn);
+    c.restore();
+    fhit(x0, y0, 126 * k, 133 * k, fn);
   },
   draw(c) {
     UI.reset();
@@ -85,11 +88,11 @@ const Shop = {
     const coinPrice = (n, col = '#ffffff') => (cx, cy) => { coinIcon(c, cx - 14, cy, 0.75); label(c, String(n), cx + 6, cy + 1, 13, { font: OJ, ls: 1.5, color: col }); };
     if (this.tab === 'packs') {
       ROSTER.forEach((d, i) => {
-        const x = 247 + (i % 4) * 146, y = 90 + Math.floor(i / 4) * 147, have = owns(i);
+        const wide = ROSTER.length > 8, x = wide ? 242 + (i % 5) * 122 : 247 + (i % 4) * 146, y = 90 + Math.floor(i / (wide ? 5 : 4)) * 147, have = owns(i);
         const art = (cx, top) => c.drawImage(fighterThumb(i), cx - 72, top - 42, 143, 187);
         const price = have ? (cx, cy) => label(c, 'OWNED', cx, cy + 1, 13, { font: OJ, ls: 2, color: '#68ff17' })
           : d.price === 0 ? (cx, cy) => label(c, 'Free', cx, cy + 1, 13, { font: OJ, ls: 2 }) : coinPrice(d.price, Save.data.coins >= d.price ? '#ffffff' : '#ff8a7a');
-        this.card(c, x, y, dispName(d), art, price, () => this.buyHero(i), false);
+        this.card(c, x, y, dispName(d), art, price, () => this.buyHero(i), false, wide ? 0.9 : 1);
       });
     } else if (this.tab === 'gems') {
       SHOP.gems.forEach(([n, usd], k) => {
@@ -168,10 +171,11 @@ const Heroes = {
       fhit(cx, 265, w, 33, () => { this.region = on ? null : k; Sound.play('ui'); });
       cx += w + 12;
     });
+    const step = Math.min(64, 520 / ROSTER.length); // the whole roster fits left of the details card
     const list = ROSTER.map((dd, k) => k).filter((k) => this.region === null || ROSTER[k].region === REGIONS[this.region]);
-    c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(24, 348); c.lineTo(24 + Math.max(0, list.length - 1) * 64 + 52, 348); c.stroke();
+    c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(24, 348); c.lineTo(24 + Math.max(0, list.length - 1) * step + 52, 348); c.stroke();
     list.forEach((k, n) => {
-      const x = 24 + n * 64, y = 315, mine = owns(k), afford = Save.data.coins >= ROSTER[k].price, on = k === this.sel;
+      const x = 24 + n * step, y = 315, mine = owns(k), afford = Save.data.coins >= ROSTER[k].price, on = k === this.sel;
       rrect(c, x, y, 52, 67, 3); c.fillStyle = mine ? '#1d3a2a' : '#152018'; c.fill();
       c.save(); rrect(c, x, y, 52, 67, 3); c.clip(); c.drawImage(fighterThumb(k, !mine && !afford), x - 21, y - 28, 94, 123); c.restore();
       rrect(c, x, y, 52, 67, 3); c.lineWidth = on ? 2 : 1.2; c.strokeStyle = on ? '#f2b51a' : 'rgba(255,255,255,0.6)'; c.stroke();
