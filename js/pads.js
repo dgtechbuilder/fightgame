@@ -3,11 +3,12 @@
 'use strict';
 // ============================================================== button names
 // Keyboard letter -> controller button, so every on-screen hint shows what the player is really holding.
-const PAD_KEY = { J: 2, W: 0, S: 6, K: 3, L: 5, U: 7, I: 4, SHIFT: 1, Shift: 1, O: 11, T: 10 };
+// Skills are the right trigger plus a face button, which leaves the face buttons for hands, kick and jump.
+const PAD_KEY = { J: 2, H: 3, N: 1, W: 0, F: 6, K: [7, 2], L: [7, 3], U: [7, 0], I: [7, 1], SHIFT: 5, Shift: 5, O: 4, T: 10 };
 function kl(k) {
   if (!Pad.active) return k;
-  if (k === 'Q') return '▲'; if (k === 'E') return '▼';
-  return PAD_KEY[k] === undefined ? k : Pad.name(PAD_KEY[k]);
+  if (k === 'S') return 'down'; if (k === 'Q' || k === 'E') return `${Pad.name(7)}${k === 'Q' ? '▲' : '▼'}`;
+  return PAD_KEY[k] === undefined ? k : [].concat(PAD_KEY[k]).map((b) => Pad.name(b)).join('+');
 }
 // ============================================================== menu cursor over the tap regions each screen registers
 const PadUI = {
@@ -85,8 +86,8 @@ Pad.init({
   onmode(on) { if (on) { isTouch = false; Sound.init(); PadUI.on = true; } else { padDrop(); PadUI.on = false; } },
   onlost() { padDrop(); if (!Pad.list.length && matchMedia('(pointer: coarse)').matches) isTouch = true; if (Game.scene === 'battle' && !Battle.paused && !PadUI.inMenu()) Battle.togglePause(); },
   onpanel(open) { padDrop(); if (open && Game.scene === 'battle' && !PadUI.inMenu()) Battle.togglePause(); },
-  rows: [['Move', 'Left stick, d-pad left / right', 'A / D'], ['Jump', '{0}', 'W or Space'], ['Attack (hold for a combo)', '{2}', 'J'], ['Dash', '{1}', 'Shift'], ['Guard, or parry just before a hit', '{6} or stick down', 'S'], ['Skills 1 to 4', '{3}  {5}  {7}  {4}', 'K  L  U  I'],
-    ['Ultimate at 100 energy', '{11}', 'O'], ['Tag in a partner', 'D-pad up / down', 'Q / E'], ['Training dummy', '{10}', 'T'], ['Menus', 'Stick, {ok} choose, {back} back', 'Arrows and Enter, Esc back'], ['Pause', '{9}', 'P or Esc'], ['This list', '{8}', 'F2']],
+  rows: [['Move', 'Left stick, d-pad left / right', 'A / D'], ['Jump', '{0}, or stick / d-pad up', 'W or Space'], ['Hands (hold for a combo)', '{2}', 'J'], ['Strong hand', '{3}', 'H'], ['Kick', '{1}', 'N'], ['Uppercut that launches', 'Down + {3}', 'S + H'], ['Leg sweep', 'Down + {1}', 'S + N'], ['Dodge (add a direction)', '{5}', 'Shift'], ['Guard, or parry just before a hit', '{6}', 'F'], ['Duck, guards low', 'Stick or d-pad down', 'S'], ['Skills 1 to 4', 'Hold {7}, then {2}  {3}  {0}  {1}', 'K  L  U  I'],
+    ['Ultimate at 100 energy', '{4} or {11}', 'O'], ['Tag in a partner', '{7} + d-pad up / down', 'Q / E'], ['Training dummy', '{10}', 'T'], ['Menus', 'Stick, {ok} choose, {back} back', 'Arrows and Enter, Esc back'], ['Pause', '{9}', 'P or Esc'], ['This list', '{8}', 'F2']],
   frame(list) {
     if (!list.length) return;
     const hit = (i) => list.some((p) => p.hit[i]), on = (i) => list.some((p) => p.held[i]);
@@ -102,10 +103,12 @@ Pad.init({
     }
     if (Game.scene !== 'battle') return;
     if (hit(9)) { padDrop(); Battle.togglePause(); return; }
-    let x = 0, y = 0; for (const p of list) { x += p.lx + (p.held[15] ? 1 : 0) - (p.held[14] ? 1 : 0); y += p.ly; }
+    let x = 0, y = 0; for (const p of list) { x += p.lx + (p.held[15] ? 1 : 0) - (p.held[14] ? 1 : 0); y += p.ly + (p.held[13] ? 1 : 0) - (p.held[12] ? 1 : 0); }
+    const sp = on(7); if (sp && (on(12) || on(13))) y = 0; // right trigger: skills on the face buttons, tag on the d-pad
+    if (y < -0.6 && !this.up) Keys.pressed.KeyW = true; this.up = y < -0.4;
     padHold('KeyA', x < -0.35); padHold('KeyD', x > 0.35);
-    padHold('KeyS', on(6) || y > 0.7); padHold('KeyJ', on(2));
-    const tap = { 0: 'KeyW', 2: 'KeyJ', 1: 'ShiftLeft', 3: 'KeyK', 5: 'KeyL', 7: 'KeyU', 4: 'KeyI', 11: 'KeyO', 12: 'KeyQ', 13: 'KeyE' };
+    padHold('KeyS', y > 0.6); padHold('KeyF', on(6)); padHold('KeyJ', !sp && on(2)); padHold('KeyN', !sp && on(1));
+    const tap = Object.assign({ 5: 'ShiftLeft', 4: 'KeyO', 11: 'KeyO' }, sp ? { 2: 'KeyK', 3: 'KeyL', 0: 'KeyU', 1: 'KeyI', 12: 'KeyQ', 13: 'KeyE' } : { 0: 'KeyW', 2: 'KeyJ', 3: 'KeyH', 1: 'KeyN' });
     for (const i in tap) if (hit(+i)) Keys.pressed[tap[i]] = true;
     if (hit(10) && Battle.training) Battle.cycleDummy();
   },

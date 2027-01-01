@@ -58,12 +58,12 @@ class RivalAI extends AI {
     this.near = dist < 210 && f.state !== 'hurt' ? this.near + dt : 0;
     if (o.action && o.action !== this.seen) {
       this.seen = o.action; const k = o.action.kind, sk = k in SKILLS;
-      if (['atk2', 'atk3', 'thrust', 'launch', 'air2', 'slam'].includes(k)) return; // the rest of a string says nothing new
-      const swing = ['atk1', 'dashAtk', 'air', 'burst', 'rise', 'rush'].includes(k);
+      if (['atk2', 'atk3', 'thrust', 'launch', 'air2', 'slam'].includes(k) || (o.action.n || 1) > 1) return; // the rest of a string says nothing new
+      const swing = !!ACTIONS[k].hits && !['wave', 'rain', 'ult'].includes(k);
       if (dist < 230) this.learn('swing', swing ? 1 : 0);
       if (dist > 280) { this.learn('zone', k === 'wave' || k === 'rain' ? 1 : 0); this.learn('dash', k === 'dash' || k === 'rush' ? 1 : 0); }
       if (this.wakeT > 0 && (swing || sk)) { this.learn('wake', 1); this.wakeT = 0; }
-      if (o.y > 0 && k === 'air') this.learn('jump', 1);
+      if (o.y > 0 && (k === 'air' || k === 'airKick')) this.learn('jump', 1);
     } else if (this.near > 0.8) { this.near = 0; this.learn('guard', o.state === 'guard' ? 1 : 0); if (o.y <= 0) this.learn('jump', 0); }
     if (o.state === 'down') this.wasDown = true;
     else if (this.wasDown) { this.wasDown = false; this.wakeT = 0.6; }
@@ -72,7 +72,7 @@ class RivalAI extends AI {
   // The player as this rival sees them: a moment ago.
   view(dt, o) {
     this.clk += dt;
-    this.past.push({ t: this.clk, x: o.x, y: o.y, vx: o.vx, vy: o.vy, state: o.state, act: o.action, at: o.action ? o.action.t : 0, hit: o.action && o.action.landed, inv: o.inv });
+    this.past.push({ t: this.clk, x: o.x, y: o.y, vx: o.vx, vy: o.vy, state: o.state, low: o.low, act: o.action, at: o.action ? o.action.t : 0, hit: o.action && o.action.landed, inv: o.inv });
     while (this.past.length > 2 && this.past[1].t <= this.clk - this.lag) this.past.shift();
     return this.past[0];
   }
@@ -152,6 +152,7 @@ class RivalAI extends AI {
     if (free && v.y > 60 && v.vy < 250 && dist < 190 && v !== this.aired && !this.airT) {
       this.airT = 0.7;
       if (Math.random() < 0.25 + this.diff * 0.22 + this.h.jump * 0.3 * this.p.read) {
+        if (dist < 135 && Math.random() < 0.6) { inp.crouch = inp.heavy = true; this.say('read'); return inp; } // the classic answer to a jump
         const i = idx('rise'); if (i >= 0) { inp.skill[i] = true; this.say('read'); return inp; }
         if (Math.random() < 0.5) { this.guardFor = 0.35; inp.guard = true; } else { inp.mx = -dir; inp.dash = f.dashCd <= 0; }
         return inp;
@@ -165,7 +166,7 @@ class RivalAI extends AI {
       res.forEach((i, k) => { if (team.f[i].hp > bh) { bh = team.f[i].hp; bi = k; } });
       if (bi >= 0) { inp.swap = bi; return inp; }
     }
-    if (f.state === 'air') { inp.mx = this.plan && this.plan.k === 'back' ? -dir : dir * 0.8; if (dist < 130 && f.vy < 300) inp.atk = true; return inp; }
+    if (f.state === 'air') { inp.mx = this.plan && this.plan.k === 'back' ? -dir : dir * 0.8; if (dist < 150 && f.vy < 300 && !this.mix(inp, f, o, dir)) inp.atk = dist < 130; return inp; }
 
     // 7. footsies: pick an intention, hold it for a moment like a person does, then pick again
     this.planT -= dt;
@@ -217,9 +218,9 @@ class RivalAI extends AI {
       case 'hop': if (!this.plan.did) { this.plan.did = true; inp.jump = true; inp.mx = dir; } else inp.mx = dir; break;
       case 'shoot': if (!this.plan.did) { this.plan.did = true; if (!(dist > 300 && Math.random() < 0.35 && skill('rain'))) skill('wave') || skill('rain'); } break;
       case 'rush': if (!this.plan.did) { this.plan.did = true; if (dist < 165) skill('burst') || skill('rise') || this.swing(inp); else skill('rush'); } break;
-      case 'break': if (!skill('burst') && !skill('rush')) this.swing(inp); this.planT = 0; break;
+      case 'break': if (dist < 150 && Math.random() < 0.55) { if (v.state === 'guard' && f.state !== 'guard') { if (v.low) inp.heavy = true; else { inp.kick = true; inp.crouch = Math.random() < 0.4; } } else this.swing(inp); } else if (!skill('burst') && !skill('rush')) this.swing(inp); this.planT = 0; break;
       case 'bait': this.guardFor = this.planT; inp.guard = true; this.planT = 0; break;
-      case 'swing': if (dist > 150) { this.planT = 0; break; } this.swing(inp); this.planT = 0; break;
+      case 'swing': if (dist > 150) { this.planT = 0; break; } if (!this.mix(inp, f, v, dir)) this.swing(inp); this.drop = Math.random() > this.p.exec; this.planT = 0; break;
     }
   }
   swing(inp) {
@@ -232,10 +233,12 @@ class RivalAI extends AI {
     const go = hit && !blocked ? a.judge !== false : Math.random() < 0.02 * (3 - this.diff);
     const ready = (k) => { const i = f.def.skills.findIndex((s, n) => s[0] === k && f.cd[n] <= 0); return i; };
     switch (a.kind) {
-      case 'dash': if (this.plan && this.plan.k === 'dashin' && a.t > 0.08 && Math.abs(o.x - f.x) < 230) { inp.atk = true; this.swing(inp); } break;
+      case 'dash': if (this.plan && this.plan.k === 'dashin' && a.t > 0.08 && Math.abs(o.x - f.x) < 230) { const r = Math.random(); if (r < 0.2) inp.kick = true; else if (r < 0.4) inp.heavy = true; else this.swing(inp); } break;
       case 'atk1': if (a.t > 0.1 && (go || (blocked && this.h.guard < 0.5 && a.judge))) inp.atk = true; break;
       case 'atk2': if (a.t > 0.1 && go) { inp.atk = true; inp.mx = this.route === 'launch' ? -dir : this.route === 'thrust' ? dir : 0; } break;
-      case 'launch': if (hit && a.t > 0.14 && !this.drop) inp.jump = true; break;
+      case 'kickLow': case 'kickMid': if (a.t > 0.1 && go && !this.drop) { inp.kick = true; if (a.kind === 'kickMid' && this.route === 'thrust') inp.mx = dir; } break;
+      case 'duckJab': if (a.t > 0.1 && go) inp.crouch = inp.heavy = true; break;
+      case 'launch': case 'uppercut': case 'knee': if (hit && a.t > 0.14 && !this.drop) inp.jump = true; break;
       case 'air': case 'air2': if (a.t > 0.1 && (hit || Math.random() < 0.05) && !this.drop) inp.atk = true; inp.mx = Math.sign(o.x - f.x) * 0.6; break;
       case 'atk3': case 'thrust': case 'dashAtk':
         if (!hit || blocked || this.drop || a.t < 0.24) break;

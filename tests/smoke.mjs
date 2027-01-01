@@ -121,6 +121,50 @@ try {
     });
     check('desktop: paper characters pose in every state and attack', paper.length === 0 && errors.length === 0, errors.at(-1) || paper.slice(0, 5).join(', '));
 
+    // Moves: every button and direction gives its own move, and each one does its own thing to the foe. Frames are stepped by
+    // hand inside one evaluate, so the result does not depend on how fast this machine draws.
+    await page.evaluate(() => { const B = window.__inkblade.Battle; B.dummy = 0; window.__inkblade.Game.toBattle(null, 'training'); });
+    await page.waitForFunction(() => window.__inkblade.Battle.phase === 'play', null, { timeout: 10000 });
+    const moves = await page.evaluate(() => {
+      const { Battle: B, Keys } = window.__inkblade, dt = 1 / 60, out = {};
+      if (B.pu) B.pu.next = 999;
+      const run = (name, { hold = [], tap = [], gap = 130, foe = 'stand', y = 0, frames = 75, weapon }) => {
+        const p = B.active(0), e = B.active(1);
+        for (const f of [p, e]) Object.assign(f, { state: 'idle', action: null, vx: 0, vy: 0, y: 0, inv: 0, dashCd: 0, hp: f.maxHp, guard: 100, comboHits: 0, lifts: 0, stun: 0, bstun: 0, bounce: false, airAtk: 0, guardT: 9, buff: null });
+        p.x = 450; e.x = 450 + gap; p.facing = 1; e.facing = -1; if (y) { p.y = y; p.state = 'air'; }
+        const own = p.L; if (weapon) p.L = Object.assign({}, own, { weapon });
+        B.dummy = { stand: 0, guard: 1, duck: 3 }[foe]; B.hitstop = B.slow = 0; Keys.down = {}; Keys.pressed = {};
+        const r = { kinds: [], top: 0, dx: 0, hit: false, guard: 100 }; let x0 = e.x;
+        for (let i = 0; i < 25 && foe !== 'stand'; i++) B.update(dt);
+        for (const k of hold) Keys.down[k] = true;
+        for (let i = 0; i < frames; i++) {
+          for (const [at, k] of tap) if (at === i) Keys.pressed[k] = true;
+          const h0 = e.hp; B.update(dt); B.hitstop = 0;
+          if (p.action && !r.kinds.includes(p.action.kind)) r.kinds.push(p.action.kind);
+          if (e.hp < h0 - 8) r.hit = true; // more than block chip
+          r.top = Math.max(r.top, e.y); r.guard = Math.min(r.guard, e.guard); if (e.state === 'down') r.down = true;
+        }
+        r.dx = Math.round(e.x - x0); r.top = Math.round(r.top); Keys.down = {}; p.L = own; out[name] = r;
+      };
+      run('uppercut', { hold: ['KeyS'], tap: [[3, 'KeyH']] }); run('smash', { tap: [[0, 'KeyH']] }); run('palm', { hold: ['KeyD'], tap: [[0, 'KeyH']] }); run('backfist', { hold: ['KeyA'], tap: [[0, 'KeyH']] });
+      run('kicks', { tap: [[0, 'KeyN'], [8, 'KeyN'], [20, 'KeyN']] }); run('push', { hold: ['KeyD'], tap: [[0, 'KeyN']] }); run('spin', { hold: ['KeyA'], tap: [[0, 'KeyN']] }); run('sweep', { hold: ['KeyS'], tap: [[3, 'KeyN']] });
+      run('airKick', { y: 130, tap: [[0, 'KeyN']] }); run('mix', { tap: [[0, 'KeyJ'], [8, 'KeyJ'], [20, 'KeyN']] });
+      run('knee', { gap: 260, hold: ['KeyD'], tap: [[0, 'ShiftLeft'], [6, 'KeyH']] }); run('slide', { gap: 260, hold: ['KeyD'], tap: [[0, 'ShiftLeft'], [6, 'KeyN']] });
+      run('dodge', { tap: [[0, 'ShiftLeft']] }); run('flip', { hold: ['KeyA'], tap: [[0, 'ShiftLeft']] }); run('roll', { hold: ['KeyS'], tap: [[3, 'ShiftLeft']] });
+      run('lowVsGuard', { foe: 'guard', tap: [[0, 'KeyN']] }); run('lowVsDuck', { foe: 'duck', tap: [[0, 'KeyN']] }); run('smashVsGuard', { foe: 'guard', tap: [[0, 'KeyH']] }); run('smashVsDuck', { foe: 'duck', tap: [[0, 'KeyH']] }); run('highVsDuck', { foe: 'duck', hold: ['KeyA'], tap: [[0, 'KeyN']] });
+      for (const w of ['staff', 'spear', 'axe', 'oshe', 'claws', 'whip', 'club']) run('w_' + w, { weapon: w, tap: [[0, 'KeyJ'], [8, 'KeyJ'], [20, 'KeyJ']] });
+      B.dummy = 0; return out;
+    });
+    if (process.env.VERBOSE) for (const k in moves) console.log(k.padEnd(14), JSON.stringify(moves[k]));
+    const M = moves, did = (n, ...k) => k.every((q) => M[n].kinds.includes(q));
+    check('moves: buttons and directions pick the move', did('uppercut', 'uppercut') && did('smash', 'smash') && did('palm', 'palm') && did('backfist', 'backfist') && did('kicks', 'kickLow', 'kickMid', 'kickHigh') && did('push', 'kickPush') && did('spin', 'kickSpin') && did('sweep', 'sweep') && did('airKick', 'airKick') && did('mix', 'atk1', 'atk2', 'kickHigh') && did('knee', 'knee') && did('slide', 'slide') && did('dodge', 'dodge') && did('flip', 'flip') && did('roll', 'roll'));
+    check('moves: the uppercut lifts highest, push kick shoves on foot, spinning heel throws, sweep trips', ['uppercut', 'smash', 'palm', 'backfist', 'kicks', 'push', 'spin', 'sweep', 'airKick', 'mix', 'knee', 'slide'].every((n) => M[n].hit) && Object.keys(M).every((n) => n === 'uppercut' || M[n].top < M.uppercut.top) && M.push.top === 0 && M.push.dx > 250 && M.spin.dx > 250 && M.spin.top > 20 && M.sweep.down && M.sweep.top < 50, `uppercut ${M.uppercut.top}px up, push ${M.push.dx}px, heel ${M.spin.dx}px`);
+    check('moves: lows beat standing guard, overheads beat ducking, high kicks miss a ducker', M.lowVsGuard.hit && !M.lowVsDuck.hit && !M.smashVsGuard.hit && M.smashVsDuck.hit && !M.highVsDuck.hit && M.highVsDuck.guard === 100);
+    check('moves: weapons hit differently', M.w_staff.top > 100 && M.w_spear.top === 0 && M.w_spear.dx > 250 && M.w_oshe.dx > 250 && M.w_whip.dx < M.w_spear.dx - 150 && errors.length === 0, ['staff', 'spear', 'axe', 'oshe', 'claws', 'whip', 'club'].map((w) => `${w} ${M['w_' + w].top}up/${M['w_' + w].dx}away`).join(', '));
+    // an attack that would have landed during a dodge is slipped
+    const slip = await page.evaluate(() => { const B = window.__inkblade.Battle, p = B.active(0), e = B.active(1); p.state = 'idle'; p.action = null; p.y = 0; p.dashCd = 0; p.inv = 0; p.hp = p.maxHp; p.start('dodge', { dir: 1 }); p.inv = 0.3; const h = p.hp; B.applyHit(e, p, { dmg: 30, kb: 100 }); return p.hp === h && p.action.slip === true; });
+    check('moves: a dodge slips the hit', slip && errors.length === 0, errors.at(-1));
+
     // Training: the dummy is never knocked out.
     await page.evaluate(() => window.__inkblade.Game.toBattle(null, 'training'));
     await page.waitForFunction(() => window.__inkblade.Battle.phase === 'play', null, { timeout: 10000 });
@@ -278,7 +322,7 @@ try {
     await page.waitForFunction(() => window.__inkblade && window.__inkblade.Game, null, { timeout: 15000 });
     check('desktop: unknown saved lighting falls back to Fill + rim', (await page.evaluate(() => window.__inkblade.getLighting())) === 'rim');
 
-    await page.keyboard.press('KeyF'); await sleep(200);
+    await page.keyboard.press('Digit0'); await sleep(200);
     check('desktop: no JS errors', errors.length === 0, errors.join(' | '));
     await context.close();
   }

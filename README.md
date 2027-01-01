@@ -17,9 +17,10 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
 - **Battle**: a night pond arena with water reflections, fireflies and mist. Two teams of three fight with tag-ins. Resting fighters slowly recover health, and the match ends when one whole team is knocked out, or after 180 seconds, when the team with more total health left wins.
 - **Arenas**: every level is three screens wide (3840 units) and seen through the same 1280 x 600 view. The camera follows the pair, both fighters always stay on screen (`CAM.spread` in `js/battle.js` is the furthest apart they can get), and the level ends at a wall on each side. Each of the seven arenas has three layers painted in Blender: sky (moves at 0.1 of the camera), landmark (0.45) and ground (1). Tiles are resized once to the screen's pixels and then copied unscaled, so they stay cheap on low-end phones; small or low-quality screens load the light set (`assets/arenas/lite`, 103 to 166 KB an arena). Sources and the rebuild script are in `tools/arenas`. Fighters are shaded toward the feet and away from the stage's key light, rim-lit in that light's colour, and cast a soft shadow away from it. Low effects quality uses plain fighters.
 - **Spacing**: fighters keep a body gap of about 128 px (more for big bosses) and can't stand inside or on top of each other; their hurtboxes are 88 px wide, so blades land at reach. Dashes, rush skills and ultimates may still pass through, and any overlap is pushed out within a few frames. Against a wall the free fighter takes the whole push.
-- **Guard**: hold guard to block hits from the front for a little chip damage. Blocking drains a guard meter (shown under the fighter) that refills when you stop; an empty meter is a guard break. Guarding just before a hit is a **parry**: no damage, and a melee attacker is left open.
-- **Training**: no clock and no KOs, a full ultimate meter, health that refills, and a combo damage readout. The dummy can stand, guard or fight back.
-- **Combat**: a branching basic chain, an air chain, dash with invulnerability frames, four skills per fighter (rush, projectile, launcher, area burst, sky strikes) and an energy ultimate with a cinematic freeze, zoom and name banner.
+- **Guard and duck**: hold guard to stand and block, or hold down to duck and block low. Lows (shin kick, sweep, slide) get past a standing guard; overheads (Hammer Down, jump attacks) get past a duck; head kicks and spinning backhands sail over a duck. Blocking costs a little chip damage and drains a guard meter (shown under the fighter) that refills when you stop; an empty meter is a guard break. Guarding just before a hit is a **parry**: no damage, and a melee attacker is left open.
+- **Dodge**: the dodge button on its own leans out of the way, toward the foe dashes through, away flips back, down rolls under. Slipping a hit shows DODGED!, gives 8 energy and readies the next dodge.
+- **Training**: no clock and no KOs, a full ultimate meter, health that refills, and a combo damage readout. The dummy can stand, guard, fight back or duck.
+- **Combat**: three attack buttons (light hand, strong hand, kick) whose moves change with the direction held, an air chain, dodges with invulnerability frames, four skills per fighter (rush, projectile, launcher, area burst, sky strikes) and an energy ultimate with a cinematic freeze, zoom and name banner.
 - **Hit feel**: hitstop, camera punch-in, screen shake, impact bursts, slash flashes, ink splatter, comic hit words, squash on the victim, a red vignette when you take a heavy hit, and layered hit sounds with a per-element layer and a little reverb.
 - **Combos** (named on screen, with ranks from NICE! to LEGENDARY! and a meter bonus):
 
@@ -32,6 +33,27 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
   | Meteor Drop | J J J in the air |
   | Gale Slash | Shift then J |
   | Skill Cancel | any hit into a skill |
+
+  Any light hit can go into any other button, and the third hit is always an ender, for example J J N or N N H.
+
+- **Moves** (each with its own animation and effect; numbers are in `ACTIONS`, `js/data.js`):
+
+  | Move | Input | What it does |
+  | --- | --- | --- |
+  | Uppercut | Down + H | Launches highest; jump after it to follow |
+  | Hammer Down | H | Slow overhead, bounces them off the ground |
+  | Palm Strike | Toward + H | Shoves them back on their feet |
+  | Spinning Backhand | Away + H | High, throws them away |
+  | Low, middle, high kick | N N N | Shin, body, then a head kick that knocks down |
+  | Push Kick | Toward + N | Pushes them across the stage on their feet |
+  | Spinning Heel | Away + N | High and slow, throws the furthest |
+  | Leg Sweep | Down + N | Low, trips |
+  | Flying Kick | N in the air | Overhead, flies forward |
+  | Low jab | Down + J | Quick, leads into the uppercut |
+  | Gale Slash, Rising Knee, Slide Tackle | Dash, then J, H or N | Slash, launch, or low trip |
+
+  A second launch in one combo lifts 28% less and a third 50% less, so nobody is juggled for ever.
+- **Weapons hit differently** (`WEAPONS` in `js/data.js`): on the triple hit, a staff lifts, a spear or musket drives back, an axe bounces them off the ground, Sango's oshe and clubs throw, claws cut three times and a whip pulls in. Weapons also change reach, throw distance and guard damage on every weapon move. Kicks, palm and knee are the same for everyone.
 
   Long combos have light damage scaling. The combo list is also on the pause screen and the squad sheet.
 - **Cast** (all original):
@@ -66,7 +88,7 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
   | Glow + fog | Fill + rim, plus glow on hits, slashes, bursts, lightning, projectiles, skills, ultimates, power-ups (and whoever holds one) and the stage's own lights (sun, moon, lanterns, lightning), and haze in the stage's horizon colour laid between the arena layers, thickest on the sky. |
 
   `js/lighting.js` owns the looks (`LIGHTING_LOOKS`, `getLighting()`, `setLighting(id)`, and `applyLighting(stage)`, which `Battle.draw` calls each frame); the choice is kept in `localStorage` under `inkblade-lighting`, and a missing or unknown value means Fill + rim. Glows are cached sprites drawn with additive blending and the fog is cached gradients, so no look allocates per frame. Low effects quality keeps plain fighters in every look; there, Glow + fog keeps the sprite glows (capped lower) and hazes the sky layer only.
-- **Effects quality**: auto, high or low, in Settings. Auto drops to low if a battle runs slowly. Press F (or add `?fps` to the URL) for an FPS meter.
+- **Effects quality**: auto, high or low, in Settings. Auto drops to low if a battle runs slowly. Press 0 (or add `?fps` to the URL) for an FPS meter.
 - Sound effects and character voices are synthesised with WebAudio (voices use formant synthesis: every fighter grunts when hit, cries out when launched or knocked down, screams on KO, shouts on big attacks, skills and ults, and laughs on a win). Settings > Sound cycles On, Effects only (no voices) and Off. The two pictures in `assets/fighters/` are the source art for Amani and Jabari; the game no longer loads them. Progress is saved in `localStorage`.
 
 ## Controls
@@ -74,19 +96,22 @@ Play it at **https://dgtechbuilder.github.io/fightgame/** (deployed from `main` 
 | Action | Keyboard | Touch |
 | --- | --- | --- |
 | Move / jump | A D / W (or arrows, Space) | Left stick (push up to jump) |
-| Guard (tap just before a hit to parry) | S (or Down) | Hold the shield button, or pull the stick down |
-| Attack (hold to combo) | J | Fist button |
+| Duck, guards low | S (or Down) | Pull the stick down |
+| Guard (tap just before a hit to parry) | F | Hold the shield button |
+| Light hand (hold to combo) | J | Fist button |
+| Strong hand | H | Hammer button |
+| Kick | N | Boot button |
 | Skills 1–4 | K L U I | Four element buttons |
-| Dash | Shift | Runner button |
+| Dodge (toward, away or down for a dash, flip or roll) | Shift | Runner button |
 | Ultimate (100 energy) | O | Star button (left) |
 | Tag in a teammate | Q / E | Tap a small portrait |
 | Pause | P / Esc | Diamond at top centre |
 | Training: switch dummy | T | Tap the training panel |
-| FPS meter | F | (add `?fps` to the URL) |
+| FPS meter | 0 | (add `?fps` to the URL) |
 
 ## Testing
 
-`tests/smoke.mjs` plays the game in headless Chromium and fails on any JS error. It walks every screen, plays versus on Hard (attacks, skills, dash, guard, tag), forces a time-out, runs training, a power-up pickup, every fighter on the Heroes screen, every paper character in every state and attack, each lighting look (on high and low effects, the Settings row, and the choice surviving a reload), the story scene and one-on-one campaign fights (all 30 enemies and their powers, a boss enrage), then plays a battle on an iPhone-sized touch screen using the on-screen stick and attack button. GitHub Actions runs it on every push and pull request (`.github/workflows/smoke.yml`).
+`tests/smoke.mjs` plays the game in headless Chromium and fails on any JS error. It walks every screen, plays versus on Hard (attacks, skills, dash, guard, tag), forces a time-out, checks what every move, weapon, guard height and dodge does to a training dummy, runs training, a power-up pickup, every fighter on the Heroes screen, every paper character in every state and attack, each lighting look (on high and low effects, the Settings row, and the choice surviving a reload), the story scene and one-on-one campaign fights (all 30 enemies and their powers, a boss enrage), then plays a battle on an iPhone-sized touch screen using the on-screen stick and attack button. GitHub Actions runs it on every push and pull request (`.github/workflows/smoke.yml`).
 
 To run it yourself:
 
@@ -136,5 +161,6 @@ The game is split into plain scripts in `js/`, loaded in order by `index.html`. 
 ## Game controllers
 
 Connect a controller and press any button: Xbox, PlayStation, Nintendo Switch, 8BitDo and other USB pads, and clip-on phone
-controllers all work, with the right button names on screen. Select (or F2) lists the controls and sets up a controller whose
+controllers all work, with the right button names on screen. On an Xbox / PlayStation pad: X / □ light hand, Y / △ strong hand, B / ○ kick, A / ✕ or up jump,
+down duck, RB / R1 dodge, LT / L2 guard, LB / L1 ultimate, and hold RT / R2 for the four skills (face buttons) and tags (d-pad up / down). Select (or F2) lists the controls and sets up a controller whose
 buttons come out mixed up. Keyboard and touch still work, and the game pauses if a controller drops out. `js/pad.js` reads the controllers and `js/pads.js` is this game's mapping.
