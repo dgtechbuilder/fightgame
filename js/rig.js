@@ -21,8 +21,8 @@ function skel(x, gy, y, pose, facing, S) {
   const eF = add(shF, dv(pose.aF[0], DIM.ua)), hF = add(eF, dv(pose.aF[1], DIM.fa));
   const eB = add(shB, dv(pose.aB[0], DIM.ua)), hB = add(eB, dv(pose.aB[1], DIM.fa));
   const hipF = add(hip, F, 5 * S), hipB = add(hip, F, -5 * S);
-  const kF = add(hipF, dv(pose.lF[0], DIM.th)), fF = add(kF, dv(pose.lF[1], DIM.sh));
-  const kB = add(hipB, dv(pose.lB[0], DIM.th)), fB = add(kB, dv(pose.lB[1], DIM.sh));
+  const q = pose.kick || 1, kF = add(hipF, dv(pose.lF[0], DIM.th * q)), fF = add(kF, dv(pose.lF[1], DIM.sh * q));
+  const qB = pose.kickB || 1, kB = add(hipB, dv(pose.lB[0], DIM.th * qB)), fB = add(kB, dv(pose.lB[1], DIM.sh * qB));
   return { hip, chest, neck, head, U, F, shF, shB, eF, hF, eB, hB, hipF, hipB, kF, fF, kB, fB, w: pose.w, facing, S, lean, ht };
 }
 function stroke2(c, pts, w, col, S) {
@@ -533,7 +533,7 @@ function fighterPose(f) {
     case 'air': return f.vy > 0 ? POSES.air : lerpPose(POSES.air, POSES.fall, clamp(-f.vy / 600, 0, 1));
     case 'hurt': case 'launched': return POSES.hurt;
     case 'tell': return lerpPose(idle, POSES.castWind, clamp(f.t / 0.16, 0, 1));
-    case 'guard': return f.bstun > 0 ? lerpPose(POSES.guard, POSES.hurt, 0.25) : POSES.guard;
+    case 'guard': { const g = f.duck > 0 ? lerpPose(POSES.guard, POSES.duck, easeOut(f.duck)) : POSES.guard; return f.bstun > 0 ? lerpPose(g, POSES.hurt, 0.25) : g; }
     case 'down': case 'ko': return POSES.down;
     case 'victory': return lerpPose(idle, POSES.victory, clamp(f.t / 0.3, 0, 1));
     case 'action': {
@@ -555,8 +555,11 @@ function drawBody(c, f, sk, o = {}) {
   else if (f.state === 'launched' || f.state === 'ko') rot = -clamp(f.t * 3, 0, 1) * 0.9 * f.facing;
   if (f.squash > 0) { const q = f.squash * 0.16, fy = gy - f.y; c.translate(f.x, fy); c.scale(1 + q, 1 - q); c.translate(-f.x, -fy); }
   if (rot) { c.translate(sk.hip[0], lying ? gy - f.y - 13 * S : sk.hip[1]); c.rotate(rot); c.translate(-sk.hip[0], -sk.hip[1]); }
+  const mv = moveTurn(f), fy0 = gy - f.y; // spins and flips (js/puppet.js)
+  if (mv.spin) { c.translate(f.x, fy0 - 62 * S); c.rotate(mv.spin); c.translate(-f.x, 62 * S - fy0); }
+  if (mv.turn !== 1) { c.translate(f.x, 0); c.scale(mv.turn, 1); c.translate(-f.x, 0); }
   if (f.hitFlash > 0 && !o.noFlash && !Quality.low) c.filter = 'brightness(2.4) saturate(0.3)';
-  const glow = f.state === 'action' && f.action && ['ult', 'rush', 'rise', 'thrust', 'launch', 'slam', 'atk3'].includes(f.action.kind);
+  const glow = f.state === 'action' && f.action && ['ult', 'rush', 'rise', 'thrust', 'launch', 'slam', 'atk3', 'smash', 'uppercut', 'backfist'].includes(f.action.kind);
   const mood = ['hurt', 'launched', 'down', 'ko'].includes(f.state) ? 'hurt' : f.state === 'action' ? 'fight' : '';
   drawHead(c, L, sk.head[0], sk.head[1], DIM.hr * S, sk.facing, sk.ht, f.anim, f.sway, 'back', f.E, mood);
   drawArm(c, sk.shB, sk.eB, sk.hB, L, true, S);
@@ -594,7 +597,7 @@ function renderFighterLit(c, f, LT, res) {
   // the picture only needs to cover the fighter: the joints (and weapon) plus room for hair, hats and squash
   const paper = hasPuppet(f.def); if (paper) pupSkel(f, sk, GROUND);
   let x0, y0, bw, bh;
-  const turned = f.state === 'down' || f.state === 'ko' || f.state === 'launched';
+  const act = f.state === 'action' && f.action && ACTIONS[f.action.kind], turned = f.state === 'down' || f.state === 'ko' || f.state === 'launched' || !!(act && (act.spin || act.turn));
   if (paper) { bw = (turned ? 540 : 430) * s; bh = (turned ? 480 : 360) * s; x0 = f.x - bw / 2; y0 = GROUND - f.y - (turned ? 380 : 330) * s; }
   else if (turned) { bw = 560 * s; bh = 470 * s; x0 = f.x - bw / 2; y0 = GROUND - f.y - 360 * s; }
   else if (f.def.sprite) { bw = 330 * s; bh = 340 * s; x0 = f.x - bw / 2; y0 = GROUND - f.y - 300 * s; }

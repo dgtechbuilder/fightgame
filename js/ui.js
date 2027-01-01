@@ -52,6 +52,16 @@ function fistIcon(c, x, y, s) {
   c.beginPath(); c.moveTo(16, 4); c.lineTo(24, 14); c.lineTo(16, 26); c.stroke();
   c.restore();
 }
+// strong hand: a raised hammer fist over impact lines; kick: a boot
+function hammerIcon(c, x, y, s) {
+  c.save(); c.translate(x, y); c.scale(s, s); c.lineWidth = 3; c.lineJoin = c.lineCap = 'round'; c.strokeStyle = '#3a3f48'; c.fillStyle = '#ffd98a';
+  c.rotate(0.5); rrect(c, -5, -6, 10, 32, 4); c.fill(); c.stroke(); rrect(c, -19, -24, 38, 20, 6); c.fillStyle = '#e9ecef'; c.fill(); c.stroke(); c.restore();
+}
+function bootIcon(c, x, y, s) {
+  c.save(); c.translate(x, y); c.scale(s, s); c.rotate(-0.35); c.lineWidth = 3; c.lineJoin = 'round'; c.strokeStyle = '#3a3f48'; c.fillStyle = '#e9ecef';
+  c.beginPath(); c.moveTo(-14, -24); c.lineTo(4, -24); c.lineTo(5, -4); c.quadraticCurveTo(22, 0, 23, 14); c.lineTo(-14, 14); c.closePath(); c.fill(); c.stroke();
+  rrect(c, -15, 13, 39, 8, 3); c.fillStyle = '#b8703a'; c.fill(); c.stroke(); c.restore();
+}
 function skillGlyph(c, type, x, y, r) {
   c.save(); c.translate(x, y); c.strokeStyle = 'rgba(255,255,255,0.95)'; c.fillStyle = 'rgba(255,255,255,0.95)'; c.lineCap = 'round'; c.lineJoin = 'round';
   const k = r / 42; c.scale(k, k);

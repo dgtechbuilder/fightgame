@@ -2,11 +2,14 @@
 // Classic script (not a module): top-level names are shared with the other js/ files, loaded in order by index.html.
 'use strict';
 // ============================================================== fighter
-function blankInput() { return { mx: 0, jump: false, atk: false, guard: false, skill: [false, false, false, false], dash: false, ult: false, swap: -1 }; }
+function blankInput() { return { mx: 0, jump: false, atk: false, heavy: false, kick: false, guard: false, crouch: false, skill: [false, false, false, false], dash: false, ult: false, swap: -1 }; }
 // Guard tuning: chip damage taken through a block, guard-meter cost per point of damage, parry window.
-const HURT_HW = 44;
+const HURT_HW = 44, DUCK_H = 128; // DUCK_H: how tall a ducking fighter is. High kicks and backhands pass over.
 // Attack shouts: which line each move uses and how often (light jabs rarely, finishers usually).
-const VOICE_ATK = { atk1: ['light', 0.12], atk2: ['light', 0.18], air: ['light', 0.12], air2: ['light', 0.2], atk3: ['attack', 0.6], thrust: ['attack', 0.6], launch: ['attack', 0.65], slam: ['attack', 0.7], dashAtk: ['attack', 0.5] };
+const VOICE_ATK = { atk1: ['light', 0.12], atk2: ['light', 0.18], air: ['light', 0.12], air2: ['light', 0.2], atk3: ['attack', 0.6], thrust: ['attack', 0.6], launch: ['attack', 0.65], slam: ['attack', 0.7], dashAtk: ['attack', 0.5],
+  duckJab: ['light', 0.12], kickLow: ['light', 0.15], kickMid: ['light', 0.2], kickHigh: ['attack', 0.55], kickPush: ['attack', 0.5], kickSpin: ['attack', 0.7], sweep: ['light', 0.4], airKick: ['light', 0.4],
+  smash: ['attack', 0.7], palm: ['attack', 0.45], backfist: ['attack', 0.6], uppercut: ['attack', 0.75], knee: ['attack', 0.55], slide: ['light', 0.4] };
+const DODGE = { cd: 0.7, energy: 8 }; // seconds between dodges, energy for slipping a hit
 const GUARD = { chip: 0.12, cost: 0.55, ultCost: 1.6, regen: 22, regenDelay: 0.9, parry: 0.14, breakStun: 0.95 };
 class Fighter {
   constructor(def, team) {
@@ -19,10 +22,11 @@ class Fighter {
     this.trail = []; this.passThrough = false; this.airAtk = 0; this.ghostT = 0;
     this.squash = 0; this.comboHits = 0; this.bounce = false;
     this.guard = 100; this.guardT = 0; this.guardIdle = 0; this.bstun = 0;
-    this.pow = 1; this.breath = 1;
+    this.pow = 1; this.breath = 1; this.low = false; this.duck = 0; this.lifts = 0;
   }
   // Body box that attacks hit. Half-width 44 covers the shoulders and the guard arm, so blades land on the body at reach.
-  hurtbox() { const lying = this.state === 'down' || this.state === 'ko', s = this.size || 1, hw = (lying ? 70 : HURT_HW) * s; return { x0: this.x - hw, x1: this.x + hw, y0: this.y, y1: this.y + (lying ? 50 : 215) * s }; }
+  hurtbox() { const lying = this.state === 'down' || this.state === 'ko', s = this.size || 1, hw = (lying ? 70 : HURT_HW) * s; return { x0: this.x - hw, x1: this.x + hw, y0: this.y, y1: this.y + (lying ? 50 : this.ducking() ? DUCK_H : 215) * s }; }
+  ducking() { if (this.state === 'guard') return this.low; const a = this.state === 'action' && this.action; return !!a && a.t < (ACTIONS[a.kind].duck || 0); }
   start(kind, extra) {
     if (VOICE_ATK[kind]) Voice.say(this, VOICE_ATK[kind][0], VOICE_ATK[kind][1]);
     if (this.team === 0) Buf.clear(); this.action = Object.assign({ kind, t: 0, done: [], flags: {} }, extra || {}); this.state = 'action'; this.t = 0; this.trail.length = 0; }
@@ -45,16 +49,36 @@ class Fighter {
     if (inp.ult && this.energy >= 100) { this.startUlt(B); return true; }
     for (let i = 0; i < 4; i++) if (inp.skill[i] && this.cd[i] <= 0) { this.startSkill(i, B); return true; }
     if (inp.dash && this.dashCd <= 0) {
+      // on the ground the dodge button reads the stick: toward dashes through, away flips back, down rolls under, still leans out
+      const away = Math.abs(inp.mx) > 0.2 && Math.sign(inp.mx) !== this.facing, still = Math.abs(inp.mx) <= 0.2;
+      if (this.y <= 0 && (inp.crouch || away || still)) {
+        const kind = inp.crouch ? 'roll' : away ? 'flip' : 'dodge';
+        this.start(kind, { dir: still ? this.facing : Math.sign(inp.mx) }); this.dashCd = this.team === 0 && Boons.has(B, 'cheetah') ? 0.5 : DODGE.cd; this.stepT = 1.2;
+        this.inv = kind === 'dodge' ? 0.3 : 0.27; Sound.play('dash'); if (kind !== 'dodge') dust(this.x, 5);
+        return true;
+      }
       const dir = Math.abs(inp.mx) > 0.2 ? Math.sign(inp.mx) : this.facing;
       this.start('dash', { dir }); this.dashCd = this.team === 0 && Boons.has(B, 'cheetah') ? 0.55 : 0.85; this.stepT = 1.2; this.inv = 0.2; Sound.play('dash'); if (this.y <= 0) dust(this.x, 5);
       return true;
     }
-    if (inp.atk) {
-      if (this.y > 0) { if (this.airAtk < 1) { this.airAtk++; this.start('air'); return true; } }
-      else { this.start('atk1'); return true; }
+    const btn = inp.heavy ? 'heavy' : inp.kick ? 'kick' : inp.atk ? 'atk' : null;
+    if (btn) {
+      if (this.y > 0) { if (this.airAtk < 1) { this.airAtk++; this.strike({ heavy: 'slam', kick: 'airKick', atk: 'air' }[btn], 1); return true; } }
+      else { this.strike(this.pickMove(btn, inp, 1), 1); return true; }
     }
     return false;
   }
+  // Which ground move a button gives. The stick picks it, Mortal Kombat style: down + strong hand is the uppercut,
+  // down + kick the sweep. `n` is the place in the string: the third hit is always an ender.
+  pickMove(btn, inp, n) {
+    const rel = Math.abs(inp.mx) > 0.3 ? Math.sign(inp.mx) * this.facing : 0;
+    if (inp.crouch) return btn === 'heavy' ? 'uppercut' : btn === 'kick' ? 'sweep' : n > 2 ? 'uppercut' : 'duckJab';
+    if (btn === 'heavy') return rel > 0 ? 'palm' : rel < 0 ? (n > 1 ? 'uppercut' : 'backfist') : 'smash';
+    if (btn === 'kick') return n > 1 ? (rel > 0 ? 'kickPush' : rel < 0 ? 'kickSpin' : n > 2 ? 'kickHigh' : 'kickMid') : rel > 0 ? 'kickPush' : rel < 0 ? 'kickSpin' : 'kickLow';
+    // light hand: atk1 > atk2 > neutral atk3, toward lunge, away launcher
+    return n === 1 ? 'atk1' : n === 2 ? 'atk2' : rel > 0 ? 'thrust' : rel < 0 ? 'launch' : 'atk3';
+  }
+  strike(kind, n) { this.start(kind, { n }); if (ACTIONS[kind].swing) Sound.play(ACTIONS[kind].swing); }
   update(dt, inp, opp, B) {
     bossTellTick(this, dt, B);
     this.anim += dt; this.t += dt;
@@ -65,8 +89,9 @@ class Fighter {
     if (this.fade < 1) this.fade = Math.min(1, this.fade + dt * 3);
     if (this.squash > 0) this.squash = Math.max(0, this.squash - dt * 7);
     this.guardIdle += dt;
+    this.duck = approach(this.duck, this.ducking() ? 1 : 0, dt * 11);
     if (this.state !== 'guard' && this.guardIdle > GUARD.regenDelay && this.guard < 100) this.guard = Math.min(100, this.guard + GUARD.regen * dt);
-    if (this.state === 'idle' || this.state === 'walk') this.comboHits = 0;
+    if (this.state === 'idle' || this.state === 'walk') this.comboHits = this.lifts = 0;
     this.passThrough = false;
     const sp = 300 * (this.def.speed || 1) * puSpeed(this) * campSpeed(this);
     const faceOpp = () => { if (opp && opp.onField && opp.state !== 'ko') { const d = opp.x - this.x; if (Math.abs(d) > 4) this.facing = d > 0 ? 1 : -1; } };
@@ -74,7 +99,7 @@ class Fighter {
       case 'enter': this.vx = 0; faceOpp(); if (this.t > 0.45) this.state = 'idle'; break;
       case 'idle': case 'walk': {
         faceOpp();
-        if (inp.guard && this.y <= 0) { this.state = 'guard'; this.guardT = 0; this.bstun = 0; this.vx = 0; break; }
+        if ((inp.guard || inp.crouch) && this.y <= 0) { this.state = 'guard'; this.low = !!inp.crouch; this.guardT = 0; this.bstun = 0; this.vx = 0; break; }
         if (this.tryCommands(inp, B)) break;
         if (inp.jump) { if (this.team === 0) Buf.clear(); this.vy = 880; this.state = 'air'; this.airAtk = 0; Sound.play('jump'); Voice.say(this, 'jump', 0.2); dust(this.x, 4); break; }
         const mx = Math.abs(inp.mx) > 0.15 ? inp.mx : 0;
@@ -96,8 +121,9 @@ class Fighter {
         this.guardT += dt; this.vx = approach(this.vx, 0, 1600 * dt);
         if (this.bstun > 0) { this.bstun -= dt; break; }
         faceOpp();
-        if (!inp.guard) { this.state = 'idle'; break; }
-        if (inp.atk || inp.dash || inp.ult || inp.skill.some(Boolean)) this.tryCommands(inp, B);
+        if (!inp.guard && !inp.crouch) { this.state = 'idle'; break; }
+        this.low = !!inp.crouch;
+        if (inp.atk || inp.heavy || inp.kick || inp.dash || inp.ult || inp.skill.some(Boolean)) this.tryCommands(inp, B);
         break;
       case 'tell': faceOpp(); break;
       case 'hurt': this.stun -= dt; this.vx = approach(this.vx, 0, 1400 * dt); if (this.stun <= 0) this.state = this.y > 0 ? 'air' : 'idle'; break;
@@ -125,7 +151,7 @@ class Fighter {
         }
         else if (this.state === 'launched') { this.state = 'down'; this.t = 0; this.vx *= 0.3; dust(this.x, 10); Sound.play('land'); Voice.say(this, 'knockdown', 0.85); if (B) B.shake = Math.max(B.shake, 6); }
         else if (this.state === 'ko') { dust(this.x, 12); Sound.play('land'); if (B) B.shake = Math.max(B.shake, 8); }
-        else if (this.state === 'action' && (this.action.kind === 'air' || this.action.kind === 'air2')) { this.action = null; this.state = 'idle'; dust(this.x, 3); }
+        else if (this.state === 'action' && ['air', 'air2', 'airKick', 'knee'].includes(this.action.kind)) { this.action = null; this.state = 'idle'; dust(this.x, 3); }
         else if (this.state === 'action' && this.action.kind === 'slam' && !this.action.landed) {
           const a = this.action; a.landed = true; a.t = Math.max(a.t, 0.47); this.vx = 0;
           dust(this.x, 12); Sound.play('land');
@@ -155,15 +181,16 @@ class Fighter {
     const a = this.action, A = ACTIONS[a.kind], f = this.facing;
     a.t += dt;
     if (this.y <= 0) this.vx = approach(this.vx, 0, 2200 * dt);
-    const chain = ['atk1', 'atk2', 'air', 'air2'].includes(a.kind);
-    if (chain && inp.atk && a.t > 0.07) a.queue = true;
+    const chain = !!A.cancel;
+    // the next hit of a string can come from any button; a fresh kick or strong-hand press beats a held light attack
+    if (chain && a.t > 0.07) { if (inp.heavy) a.queue = 'heavy'; else if (inp.kick) a.queue = 'kick'; else if (inp.atk && !a.queue) a.queue = 'atk'; }
     // cancel normals (including combo enders) into skills / ultimate
-    if (['atk1', 'atk2', 'atk3', 'thrust', 'launch', 'dashAtk'].includes(a.kind) && a.t > 0.15) {
+    if (A.hits && this.y <= 0 && !SKILLS[a.kind] && a.kind !== 'ult' && a.kind !== 'slam' && a.t > 0.15) {
       if (inp.ult && this.energy >= 100) { this.startUlt(B); return; }
       for (let i = 0; i < 4; i++) if (inp.skill[i] && this.cd[i] <= 0) { this.startSkill(i, B); return; }
     }
     // jump-cancel a landed launcher to chase the opponent into the air
-    if (a.kind === 'launch' && a.landed && inp.jump && a.t > 0.12) {
+    if (['launch', 'uppercut', 'knee'].includes(a.kind) && a.landed && inp.jump && a.t > 0.12) {
       if (this.team === 0) Buf.clear();
       this.action = null; this.state = 'air'; this.vy = 1060; this.vx = f * 160; this.airAtk = 0;
       Sound.play('jump'); dust(this.x, 6);
@@ -172,11 +199,25 @@ class Fighter {
       return;
     }
     // dash into attack
-    if (a.kind === 'dash' && inp.atk && a.t > 0.05 && this.y <= 0) { this.start('dashAtk'); this.vx = f * 760; return; }
+    if (a.kind === 'dash' && a.t > 0.05 && this.y <= 0 && (inp.atk || inp.heavy || inp.kick)) {
+      this.strike(inp.heavy ? 'knee' : inp.kick ? 'slide' : 'dashAtk', 3); this.vx = f * 760; return;
+    }
     switch (a.kind) {
       case 'atk1': case 'atk2': case 'atk3': if (a.t < 0.12 && this.y <= 0) this.vx = f * (a.kind === 'atk3' ? 220 : 160); break;
       case 'thrust': if (a.t > 0.12 && a.t < 0.32) { this.vx = f * 640; this.ghost(0.04, dt); } break;
       case 'launch': if (a.t < 0.1) this.vx = f * 90; break;
+      case 'kickLow': case 'kickMid': if (a.t < 0.12) this.vx = f * 170; break;
+      case 'kickHigh': case 'smash': if (a.t < 0.18) this.vx = f * 200; break;
+      case 'kickPush': case 'palm': if (a.t < 0.15) this.vx = f * 260; break;
+      case 'kickSpin': case 'backfist': if (a.t < 0.2) this.vx = f * 230; break;
+      case 'sweep': if (a.t < 0.12) this.vx = f * 120; break;
+      case 'uppercut': if (a.t < 0.12) this.vx = f * 140; break;
+      case 'airKick': if (!a.flags.k && a.t > 0.06) { a.flags.k = 1; this.vx = f * 520; this.vy = Math.min(this.vy, 60); } if (a.t < 0.3) this.ghost(0.05, dt); break;
+      case 'knee': if (!a.flags.k) { a.flags.k = 1; this.vy = 430; this.vx = f * 420; } this.ghost(0.05, dt); break;
+      case 'slide': if (a.t < 0.3) { this.vx = f * 640; this.ghost(0.05, dt); } break;
+      case 'dodge': this.vx = a.t < 0.1 ? -f * 120 : 0; if (a.t < 0.28) this.ghost(0.07, dt); break;
+      case 'flip': this.vx = a.dir * (a.t < 0.28 ? 780 : 200); this.ghost(0.05, dt); break;
+      case 'roll': this.vx = a.dir * (a.t < 0.3 ? 820 : 160); this.passThrough = a.t < 0.3; this.ghost(0.05, dt); break;
       case 'dashAtk': if (a.t < 0.18) { this.vx = f * 620; this.ghost(0.04, dt); } break;
       case 'air': case 'air2': if (a.t < 0.14 && this.vy < 120) this.vy = 120; break; // brief hang so air strings connect
       case 'slam':
@@ -206,17 +247,15 @@ class Fighter {
       case 'rain': if (!a.flags.s && a.t >= 0.2) { a.flags.s = 1; B.spawnStrikes(this); } if (a.t > 0.4) a.hover = false; break;
       case 'ult': this.updateUlt(dt, opp, B); break;
     }
-    if (A.hits) for (let i = 0; i < A.hits.length; i++) if (!a.done[i] && a.t >= A.hits[i].t) { a.done[i] = true; B.attackBox(this, A.hits[i]); }
+    const hits = moveHits(this, a.kind); // the weapon changes what its moves do (WEAPONS in data.js)
+    if (hits) for (let i = 0; i < hits.length; i++) if (!a.done[i] && a.t >= hits[i].t) { a.done[i] = true; B.attackBox(this, hits[i]); }
     if (!this.action || this.action !== a) return;
     if (a.t >= A.dur || (a.queue && A.cancel && a.t >= A.cancel)) {
       // the direction held as the chain continues picks the ender: toward = lunge, away = launcher
-      const rel = Math.abs(inp.mx) > 0.3 ? Math.sign(inp.mx) * this.facing : 0;
-      if (a.queue && a.kind === 'atk1') this.start('atk2');
-      else if (a.queue && a.kind === 'atk2') this.start(rel > 0 ? 'thrust' : rel < 0 ? 'launch' : 'atk3');
-      else if (a.queue && a.kind === 'air' && this.y > 0) this.start('air2');
-      else if (a.queue && a.kind === 'air2' && this.y > 0) this.start('slam');
+      const n = (a.n || 1) + 1, q = a.queue;
+      if (q && A.cancel && this.y > 0) this.strike(q === 'heavy' || n > 2 ? 'slam' : q === 'kick' ? 'airKick' : 'air2', n);
+      else if (q && A.cancel && n <= 3) this.strike(this.pickMove(q, inp, n), n);
       else { this.action = null; this.state = this.y > 0 ? 'air' : 'idle'; }
-      if (this.action && this.action !== a && ACTIONS[this.action.kind].swing) Sound.play(ACTIONS[this.action.kind].swing);
     }
   }
   updateUlt(dt, opp, B) {
@@ -271,6 +310,30 @@ class AI {
     this.guardHold = threat + rand(0.05, 0.25); this.hold = 0; this.parryOK = this.diff === 2 && Math.random() < 0.2;
     return true;
   }
+  // One kick, strong hand or duck attack instead of the usual light chain. False means: use the light chain.
+  mix(inp, f, o, dir) {
+    const r = Math.random(), sees = Math.random() < 0.35 + this.diff * 0.2;
+    if (f.y > 0) { if (r < 0.3) inp.kick = true; else if (r < 0.42) inp.heavy = true; return r < 0.42; }
+    if (sees && o.y > 40) { inp.crouch = inp.heavy = true; return true; } // they are in the air: uppercut
+    if (sees && o.state === 'guard') { // open the guard: low against a stander, overhead against a ducker
+      if (o.low) { inp.heavy = true; inp.mx = 0; } else { inp.kick = true; inp.crouch = r < 0.4; inp.mx = 0; }
+      return true;
+    }
+    if (r > 0.34 + this.diff * 0.09) return false;
+    const k = Math.random(), m = Math.random();
+    if (k < 0.55) { inp.kick = true; inp.crouch = m < 0.2; inp.mx = m < 0.5 ? 0 : m < 0.78 ? dir : -dir; } // low, sweep, push, spin
+    else { inp.heavy = true; inp.crouch = m < 0.4; inp.mx = m < 0.55 ? 0 : m < 0.8 ? dir : -dir; } // uppercut, smash, palm, backhand
+    return true;
+  }
+  // While guarding: duck or stand? Judged once per attack, right more often on harder levels.
+  duckFor(o) {
+    const a = o.action;
+    if (a && a !== this.duckSeen) {
+      this.duckSeen = a; const H = ACTIONS[a.kind].hits, g = H && H[0].hgt, right = Math.random() < [0.4, 0.6, 0.8][this.diff];
+      this.duckLow = g === 'low' ? right : g === 'over' ? !right : Math.random() < 0.2;
+    }
+    return !!this.duckLow;
+  }
   think(dt, f, o, team, B) {
     const inp = blankInput();
     if (!f || !f.onField || !o || !o.onField) return inp;
@@ -282,7 +345,9 @@ class AI {
     if (f.state === 'action' && f.action) {
       const a = f.action;
       if (this.cdir) inp.mx = this.cdir * f.facing;
-      if (a.kind === 'launch' && a.landed && a.aiJc === undefined) a.aiJc = Math.random() < [0.25, 0.6, 0.9][this.diff];
+      if (['launch', 'uppercut', 'knee'].includes(a.kind) && a.landed && a.aiJc === undefined) a.aiJc = Math.random() < [0.25, 0.6, 0.9][this.diff];
+      if (['kickLow', 'kickMid', 'duckJab'].includes(a.kind) && a.landed && a.aiGo === undefined) a.aiGo = Math.random() < [0.35, 0.6, 0.85][this.diff];
+      if (a.aiGo) { if (a.kind === 'duckJab') inp.crouch = inp.heavy = true; else inp.kick = true; }
       if (a.aiJc) { inp.jump = true; this.hold = 0.9; this.cdir = 0; }
     }
     if (this.t > 0) return inp;
@@ -295,7 +360,7 @@ class AI {
       for (let i = 0; i < res.length; i++) { const m = team.f[res[i]]; if (m.hp > f.hp * 1.6) { inp.swap = i; return inp; } }
     }
     if (f.energy >= 100 && dist < 480 && r < 0.45 + this.diff * 0.2) { inp.ult = true; return inp; }
-    if (o.state === 'action' && dist < 170 && Math.random() < 0.1 * (this.diff + 1)) { inp.dash = true; inp.mx = -dir; this.mx = 0; return inp; }
+    if (o.state === 'action' && dist < 170 && Math.random() < 0.1 * (this.diff + 1)) { inp.dash = true; inp.mx = Math.random() < 0.4 ? 0 : -dir; this.mx = 0; return inp; }
     if (this.style && this.styleMove(inp, f, o, dist, dir, idx)) return inp;
     if (dist < 150) {
       this.mx = 0;
@@ -304,6 +369,7 @@ class AI {
         if (i >= 0) { inp.skill[i] = true; return inp; }
       }
       const q = Math.random();
+      if (q < this.aggr * 0.72 && this.mix(inp, f, o, dir)) return inp;
       if (q < this.aggr * 0.72) {
         this.hold = rand(0.35, 0.9); inp.atk = true;
         const c = Math.random(); this.cdir = c < 0.25 + this.diff * 0.1 ? -1 : c < 0.5 + this.diff * 0.1 ? 1 : 0;

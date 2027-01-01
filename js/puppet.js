@@ -29,19 +29,20 @@ function pupRetarget(P) {
   const world = (n, par, a) => { w[n] = a; o[ix[n]][2] = a - (w[par] || 0); };
   world('hips', null, -P.lean * 0.3 * D); world('chest', 'hips', -P.lean * 0.75 * D); world('head', 'chest', -(P.lean * 0.3 + (P.head || 0) * 0.8) * D);
   const arm = (s, a) => { world(`arm${s}_u`, 'chest', a[0] * D - rest(`arm${s}_u`)); world(`arm${s}_l`, `arm${s}_u`, a[1] * D - rest(`arm${s}_l`)); };
-  arm('F', P.aF); arm('B', P.aB);
+  arm('F', P.aF); arm('B', P.aB); if (P.reach) o[ix.armB_u][4] = P.reach; if (P.reachF) o[ix.armF_u][4] = P.reachF; // a palm strike or stretched kick is drawn a little longer
   world('weap', 'armF_l', P.w * D - (360 + rest('weap')));
   o[ix.armF_u][5] = 40 * clamp((P.aF[0] - 0.45) / 0.35, 0, 1); // a raised near arm passes in front of the cloak
   // the art stands with its near leg back, so the pose's front leg drives the far leg
-  const hip = B[ix.hips], legs = [['B', P.lF], ['F', P.lB]].map(([s, l]) => {
+  const hip = B[ix.hips], legs = [['B', P.lF, P.kick || 1], ['F', P.lB, P.kickB || 1]].map(([s, l, long]) => {
     world(`thigh${s}`, 'hips', l[0] * D - rest(`thigh${s}`)); world(`shin${s}`, `thigh${s}`, l[1] * D - rest(`shin${s}`));
     const t = B[ix[`thigh${s}`]], k = B[ix[`shin${s}`]], f = B[ix[`foot${s}`]], r = w.hips / D, dx = t[2] - hip[2], dy = t[3] - hip[3];
-    const l1 = Math.hypot(k[2] - t[2], k[3] - t[3]), l2 = Math.hypot(f[2] - k[2], f[3] - k[3]);
+    o[ix[`thigh${s}`]][4] = long;
+    const l1 = Math.hypot(k[2] - t[2], k[3] - t[3]) * long, l2 = Math.hypot(f[2] - k[2], f[3] - k[3]) * long;
     return { i: ix[`foot${s}`], f, x: hip[2] + dx * Math.cos(r) - dy * Math.sin(r) - Math.sin(l[0]) * l1 - Math.sin(l[1]) * l2, y: hip[3] + dx * Math.sin(r) + dy * Math.cos(r) + Math.cos(l[0]) * l1 + Math.cos(l[1]) * l2, a: w[`shin${s}`] };
   });
   // stand the lower foot on the ground; the other one tips with its shin
   const drop = Math.min(...legs.map((l) => l.f[3] - l.y)), H = o[ix.hips]; H[1] = drop + (P.bob || 0) * 4;
-  for (const l of legs) { const up = clamp((l.f[3] - l.y - drop) / 120, 0, 1), F = o[l.i]; F[0] = l.x - l.f[2]; F[1] = l.y + H[1] - l.f[3]; F[2] = clamp(l.a, -70, 70) * (0.25 + 0.75 * up); }
+  for (const l of legs) { const up = clamp((l.f[3] - l.y - drop) / 120, 0, 1), F = o[l.i]; F[0] = l.x - l.f[2]; F[1] = l.y + H[1] - l.f[3]; F[2] = clamp(l.a, -70, 140) * (0.25 + 0.75 * up); }
   return o;
 }
 const pupNamed = (n) => PUP.cache[n] || (PUP.cache[n] = pupRetarget(POSES[n]));
@@ -55,7 +56,7 @@ function pupStatePose(f) {
     case 'air': return f.vy > 0 ? pupNamed('air') : pupMix(pupNamed('air'), pupNamed('fall'), clamp(-f.vy / 600, 0, 1));
     case 'hurt': return pupMove('hurt', 2 + f.t * 24, false);
     case 'launched': return pupMove('hurt', 5, false);
-    case 'guard': { const g = pupMove('guard', f.anim * 24); return f.bstun > 0 ? pupMix(g, PUPPETS.moves.hurt[4], 0.25) : g; }
+    case 'guard': { let g = pupMove('guard', f.anim * 24); if (f.duck > 0) g = pupMix(g, pupNamed('duck'), easeOut(f.duck)); return f.bstun > 0 ? pupMix(g, PUPPETS.moves.hurt[4], 0.25) : g; }
     case 'down': case 'ko': return pupEyes(pupNamed('down'), 0.12);
     case 'victory': return pupMix(idle, pupMove('win', f.t * 24), clamp(f.t / 0.2, 0, 1));
     case 'action': {
@@ -125,6 +126,12 @@ function pupSkel(f, sk, gy) {
   sk.blade = armed ? [at(925, 850), at(990, 560)] : [at(866, 1140), at(900, 990)];
   return sk;
 }
+// Moves that spin on the spot turn the paper figure like a card (turn: 1 to -1 and back); flips and rolls go head over heels.
+function moveTurn(f) {
+  const a = f.state === 'action' && f.action, A = a && ACTIONS[a.kind]; if (!A) return { turn: 1, spin: 0 };
+  const q = A.turn ? clamp((a.t - A.turn[0]) / (A.turn[1] - A.turn[0]), 0, 1) : 0, cs = Math.cos(q * TAU);
+  return { turn: Math.abs(cs) < 0.12 ? (cs < 0 ? -0.12 : 0.12) : cs, spin: A.spin ? easeOut(clamp(a.t / (A.dur * 0.85), 0, 1)) * TAU * (a.dir || f.facing) : 0 };
+}
 // Draw a paper fighter in the scene: same job as drawBody for the drawn rig.
 function drawPuppet(c, f, sk, o = {}) {
   const S = sk.S, k = PUP.K * S, gy = o.gy ?? GROUND, fy = gy - f.y, ps = f._pp || puppetPose(f);
@@ -133,9 +140,10 @@ function drawPuppet(c, f, sk, o = {}) {
   if ((f.state === 'down' || f.state === 'ko') && f.y <= 0.5) { rot = -Math.PI / 2 * f.facing; lying = true; }
   else if (f.state === 'launched' || f.state === 'ko') rot = -clamp(f.t * 3, 0, 1) * 0.9 * f.facing;
   c.translate(f.x, fy);
+  const mv = moveTurn(f); if (mv.spin) { c.translate(0, -62 * S); c.rotate(mv.spin); c.translate(0, 62 * S); }
   if (f.squash > 0) { const q = f.squash * 0.16; c.scale(1 + q, 1 - q); }
   if (rot) { c.translate(0, lying ? -34 * S : -105 * S); c.rotate(rot); c.translate(0, 105 * S); }
-  c.scale(-f.facing * k, k); c.translate(-PUP.CX, -PUP.FOOT);
+  c.scale(-f.facing * k * mv.turn, k); c.translate(-PUP.CX, -PUP.FOOT);
   drawPuppetShapes(c, f.def.id, ps, (o.alpha ?? 1) < 0.3);
   c.restore();
 }
