@@ -253,7 +253,7 @@ class RivalAI extends AI {
   draw(c, f) { // name is in the HUD; this is only the speech bubble over the active fighter
     if (!this.bubble || !f || !f.onField) return;
     c.save(); c.globalAlpha = Math.min(1, this.bubble.t * 3); c.font = `600 19px ${FONT}`;
-    const w = c.measureText(this.bubble.text).width + 26, x = clamp(f.x, w / 2 + 10, W - w / 2 - 10), y = Math.max(150, GROUND - f.y - 285 * (f.size || 1));
+    const w = c.measureText(this.bubble.text).width + 26, x = Battle.inView(f.x, w / 2 + 10), y = Math.max(150, GROUND - f.y - 285 * (f.size || 1));
     rrect(c, x - w / 2, y - 18, w, 36, 14); c.fillStyle = '#fffdf4'; c.fill(); c.lineWidth = 3; c.strokeStyle = INK; c.stroke();
     c.fillStyle = INK; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(this.bubble.text, x, y + 1); c.restore();
   }

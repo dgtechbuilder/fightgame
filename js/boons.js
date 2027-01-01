@@ -164,7 +164,7 @@ function bossTellTick(f, dt, B) {   // called at the start of Fighter.update
 }
 function drawTell(c, f) {
   if (!f.tell || !f.onField) return;
-  const T = f.tell, k = 1 - T.t / T.dur, s = f.size || 1, x = clamp(f.x + f.facing * 78 * s, 60, W - 60), y = GROUND - f.y - 214 * s;   // beside the head, clear of the clock
+  const T = f.tell, k = 1 - T.t / T.dur, s = f.size || 1, x = Battle.inView(f.x + f.facing * 78 * s, 60), y = GROUND - f.y - 214 * s;   // beside the head, clear of the clock
   c.save(); c.lineWidth = 6; c.strokeStyle = '#14100a'; c.fillStyle = T.color;
   c.beginPath(); c.arc(x, y, 25, 0, TAU); c.fill(); c.stroke();
   c.lineWidth = 6; c.strokeStyle = '#ffffff'; c.beginPath(); c.arc(x, y, 33, -Math.PI / 2, -Math.PI / 2 + TAU * k); c.stroke();

@@ -10,7 +10,7 @@ const Game = {
   toBattle(stage, mode) { this.scene = 'battle'; UI.reset(); Battle.init(Save.data.order, stage ? storyDiff(stage) : Save.data.diff, stage || null, mode || 'versus'); },
 };
 // tiny test hook for automated checks
-window.__inkblade = { Game, Battle, Lobby, Save, Title, Shop, Heroes, Roadmap, Daily, ROSTER, FX, Quality, view, CTRL, ACTIONS, WEAPONS, moveHits, Fighter, Keys, blankInput, BOSSES, stageBG, POWERUPS, spawnPowerup, grantPowerup, ENEMIES, CAMPAIGN, STYLES, makeEnemy, campaignTick, TIMED_POWERS, Lighting, LIGHTING_LOOKS, getLighting, setLighting };
+window.__inkblade = { Game, Battle, Lobby, Save, Title, Shop, Heroes, Roadmap, Daily, ROSTER, FX, Quality, view, CTRL, ACTIONS, WEAPONS, moveHits, Fighter, Keys, blankInput, BOSSES, stageBG, Arena, ARENAS, LEVEL, POWERUPS, spawnPowerup, grantPowerup, ENEMIES, CAMPAIGN, STYLES, makeEnemy, campaignTick, TIMED_POWERS, Lighting, LIGHTING_LOOKS, getLighting, setLighting };
 const loadStart = performance.now();
 function drawLoading(c) {
   const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0a2a1f'); g.addColorStop(1, '#07170f'); c.fillStyle = g; c.fillRect(0, 0, W, H);
@@ -53,6 +53,7 @@ function frame(now) {
 function boot() {
   resize();
   BG.savanna = makeSavanna(); BG.dojo = stageBG(0); // lobby sits on the Kushaba savanna stage
+  Arena.next = Math.floor(Math.random() * ARENAS.length); Arena.prefetch(Arena.next);
   Game.go('title');
 }
 resize();
