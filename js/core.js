@@ -2,7 +2,9 @@
 // Classic script (not a module): top-level names are shared with the other js/ files, loaded in order by index.html.
 'use strict';
 // ============================================================== utils
-const W = 1280, H = 600, GROUND = 478, LEFT = 70, RIGHT = 1210, GRAV = 2500;
+const W = 1280, H = 600, GROUND = 478, GRAV = 2500;
+// The level is three screens wide: the view starts on the middle one. LEFT and RIGHT are where the fighters have to stop.
+const LEVEL = { x0: -W, x1: W * 2 }, LEFT = LEVEL.x0 + 70, RIGHT = LEVEL.x1 - 70;
 const TAU = Math.PI * 2, INK = '#16121c';
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;

@@ -2,8 +2,9 @@
 // Classic script (not a module): top-level names are shared with the other js/ files, loaded in order by index.html.
 'use strict';
 // ============================================================== battle
-// Battle camera: zoom when the fighters are close (zNear) and far apart (zFar). Above 1 so there is room to pan.
-const CAM = { zNear: 1.13, zFar: 1.04 };
+// Battle camera: it follows the pair across the level at the screen's own scale and only zooms for big hits and ultimates.
+// spread: the furthest apart two fighters can get, so both always stay in view. edge: how near the screen's side they may go.
+const CAM = { spread: 1120, edge: 60, follow: 7 };
 // Body spacing between the two fighters on the field (see Battle.separate).
 const BODY = { gap: 128, overY: 150, snap: 22, ease: 22 };
 const Battle = {
@@ -18,7 +19,7 @@ const Battle = {
     const mk = (idx, team) => ({ f: idx.map((i) => new Fighter(ROSTER[i], team)), active: 0, swapCd: 0 });
     this.teams = [mk(order, 0), mk(foes, 1)];
     // versus and training happen on a random one of the seven African stages
-    this.bgCh = Math.floor(Math.random() * STAGES.length); stageBG(this.bgCh); stageLayers(this.bgCh);
+    this.bgCh = Arena.pick(); Arena.use(this.bgCh);
     this.pu = null; this.bossBanner = null; this.introLen = 0.9; this.campN = -1;
     this.teams[0].f.forEach((f, k) => { const st = heroStats(order[k]); f.pow = st.pow; f.breath = st.breathK; f.maxHp = f.hp = f.hpShow = st.hp; });
     this.diff = diff; this.dmgMul = [0.75, 1, 1.18][diff];
@@ -81,13 +82,31 @@ const Battle = {
     if (lostA > 0.01) b.x = clamp(b.x + lostA * s, LEFT, RIGHT);
     if (lostB > 0.01) a.x = clamp(a.x - lostB * s, LEFT, RIGHT);
   },
-  // Where the camera wants to be with no hit punch-in or ultimate: centred on the fighters, closer when they are near.
+  // Two fighters can't get further apart than the screen is wide: whoever is moving away stops, as if at a wall.
+  leash(a, b, ax, bx) {
+    if (!a.onField || !b.onField) return;
+    const s = b.x >= a.x ? 1 : -1, over = (b.x - a.x) * s - CAM.spread;
+    if (over <= 0) return;
+    const ma = Math.max(0, (ax - a.x) * s), mb = Math.max(0, (b.x - bx) * s), k = ma + mb > 0 ? ma / (ma + mb) : 0.5; // who moved away, and how much
+    a.x += over * k * s; b.x -= over * (1 - k) * s;
+  },
+  // A dash or a rush can outrun the camera: carry it along so neither fighter leaves the view.
+  frame(A) {
+    const xs = A.filter((f) => f.onField).map((f) => f.x), hw = W / 2 / this.cam.z - CAM.edge; if (!xs.length) return;
+    const lo = Math.max(...xs) - hw, hi = Math.min(...xs) + hw;
+    if (lo <= hi) this.cam.x = this.camX(clamp(this.cam.x, lo, hi), this.cam.z);
+  },
+  // Nearest world x to x that is at least pad inside the view.
+  inView(x, pad) { const hw = W / 2 / this.cam.z - pad; return clamp(x, this.cam.x - hw, this.cam.x + hw); },
+  // Camera centre kept inside the level at zoom z.
+  camX(x, z) { return clamp(x, LEVEL.x0 + W / 2 / z, LEVEL.x1 - W / 2 / z); },
+  // Where the camera wants to be with no hit punch-in or ultimate: centred on the fighters.
   camFrame() {
     const fs = [this.active(0), this.active(1)].filter((f) => f && f.onField);
-    if (!fs.length) return { x: W / 2, y: H / 2, z: CAM.zFar };
-    const xs = fs.map((f) => f.x), mid = (Math.min(...xs) + Math.max(...xs)) / 2, gap = Math.max(...xs) - Math.min(...xs);
-    const z = lerp(CAM.zNear, CAM.zFar, clamp((gap - 240) / 560, 0, 1)), top = Math.max(...fs.map((f) => f.y));
-    return { x: mid, y: H / 2 - Math.min(top, 320) * 0.22, z };
+    if (!fs.length) return { x: this.cam.x, y: H / 2, z: 1 };
+    const xs = fs.map((f) => f.x), mid = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const top = Math.max(...fs.map((f) => f.y));
+    return { x: mid, y: H / 2 - Math.min(top, 320) * 0.22, z: 1 };
   },
   attackBox(f, h) {
     const o = this.opp(f);
@@ -290,14 +309,14 @@ const Battle = {
     if (this.hurtVig > 0) this.hurtVig -= dt;
     const C = this.cine;
     // impact "punch-in": a quick zoom toward the hit that eases back out
-    // the camera follows the fighters: it frames the pair, zooms in a little when they are close and lifts for jumps,
-    // which is what lets the stage layers slide past each other (parallax)
-    const pz = this.punch, fr = this.camFrame(), cz = C ? Math.max(1.16, fr.z) : fr.z + pz;
-    const cx = C ? clamp(C.f.x, W / 2 / cz, W - W / 2 / cz) : clamp(lerp(fr.x, this.punchX, Math.min(1, pz * 6)), W / 2 / cz, W - W / 2 / cz);
+    // the camera follows the fighters across the level, which is what slides the stage layers past each other (parallax)
+    const pz = Quality.low ? 0 : this.punch, fr = this.camFrame(), cz = C ? Math.max(1.16, fr.z) : fr.z + pz;
+    const cx = this.camX(C ? C.f.x : lerp(fr.x, this.punchX, Math.min(1, pz * 6)), cz);
     const cy = C ? clamp(GROUND - 140, H / 2 / cz, H - H / 2 / cz) : clamp(lerp(fr.y, this.punchY, Math.min(1, pz * 6)), H / 2 / cz, H - H / 2 / cz);
-    const ck = Math.min(1, dt * (pz > 0.01 ? 18 : C ? 7 : 4.5)); this.cam.z = lerp(this.cam.z, cz, ck);
+    const ck = Math.min(1, dt * (pz > 0.01 ? 18 : C ? 7 : CAM.follow)); this.cam.z = lerp(this.cam.z, cz, ck);
+    if (Math.abs(this.cam.z - 1) < 0.002 && cz === 1) this.cam.z = 1; // settle, so the arena is drawn pixel for pixel again
     // keep the view inside the stage even while the zoom is still catching up
-    this.cam.x = clamp(lerp(this.cam.x, cx, ck), W / 2 / this.cam.z, W - W / 2 / this.cam.z); this.cam.y = clamp(lerp(this.cam.y, cy, ck), H / 2 / this.cam.z, H - H / 2 / this.cam.z);
+    this.cam.x = this.camX(lerp(this.cam.x, cx, ck), this.cam.z); this.cam.y = clamp(lerp(this.cam.y, cy, ck), H / 2 / this.cam.z, H - H / 2 / this.cam.z);
     if (this.hitstop <= 0 && this.punch > 0) this.punch = Math.max(0, this.punch - dt * 0.35);
     if (this.hitstop > 0) { this.hitstop -= dt; FX.update(dt * 0.25); return; }
     if (this.slow > 0) { this.slow -= dt; dt *= 0.35; }
@@ -323,10 +342,12 @@ const Battle = {
     if (play && !frozen(E)) {
       if (!this.training || this.dummy === 2) ein = this.ai.think(dt, E, P, this.teams[1], this);
       else if (this.dummy === 1) ein.guard = true;
+      // a dummy left far behind walks after the player, so training can move across the whole level
+      if (this.training && this.dummy !== 2 && Math.abs(P.x - E.x) > 700) { ein.guard = false; ein.mx = Math.sign(P.x - E.x); }
     }
     if (pin.swap >= 0) this.trySwap(0, pin.swap);
     if (ein.swap >= 0) this.trySwap(1, ein.swap);
-    const A = [this.active(0), this.active(1)], I = [pin, ein];
+    const A = [this.active(0), this.active(1)], I = [pin, ein], X0 = A.map((f) => f.x);
     for (let t = 0; t < 2; t++) {
       const f = A[t];
       if (!f.onField || frozen(f)) continue;
@@ -337,8 +358,10 @@ const Battle = {
       }
       f.update(dt, this.phase === 'end' ? blankInput() : I[t], A[1 - t], this);
     }
-    // body separation
+    // body separation, and both stay on screen
     this.separate(A[0], A[1], dt);
+    this.leash(A[0], A[1], X0[0], X0[1]);
+    if (!this.cine) this.frame(A);
     if (!this.cine) { this.updateProj(dt); this.updateStrikes(dt); }
     for (const T of this.teams) {
       if (T.swapCd > 0) T.swapCd -= dt;
@@ -391,7 +414,7 @@ const Battle = {
       const p = this.proj[i]; p.t += dt; p.life -= dt; p.x += p.vx * dt; p.rot += dt * 14;
       const sy = GROUND - p.y;
       if (Math.random() < 0.8) emit(p.el, p.x - Math.sign(p.vx) * p.r * 0.6, sy + rand(-p.r, p.r) * 0.5, 1, 60, { life: 0.35 });
-      let dead = p.life <= 0 || p.x < 0 || p.x > W;
+      let dead = p.life <= 0 || Math.abs(p.x - this.cam.x) > W / 2 + 80; // gone once it leaves the view
       for (let j = 0; j < this.proj.length && !dead; j++) {
         const q = this.proj[j];
         if (q !== p && q.team !== p.team && Math.abs(q.x - p.x) < (q.r + p.r) * 0.8 && Math.abs(q.y - p.y) < 60) {
@@ -520,16 +543,18 @@ const Battle = {
   },
   draw(c) {
     const sk = Feel.shake(this.shake), sx = (sk ? rand(-sk, sk) : 0) - Feel.kx, sy = sk ? rand(-sk, sk) * 0.6 : 0;
+    // a shake never shows past the edge of the painting
+    const z = this.cam.z, mx = 7 * z, sxl = clamp(sx, (this.cam.x + W / 2 / z - LEVEL.x1) * z - mx, (this.cam.x - W / 2 / z - LEVEL.x0) * z + mx), syl = clamp(sy, (this.cam.y + H / 2 / z - H) * z - mx, (this.cam.y - H / 2 / z) * z + mx);
     c.save();
-    c.translate(W / 2 + sx, H / 2 + sy); c.scale(this.cam.z, this.cam.z); c.translate(-this.cam.x, -this.cam.y);
+    c.translate(W / 2 + sxl, H / 2 + syl); c.scale(this.cam.z, this.cam.z); c.translate(-this.cam.x, -this.cam.y);
     const LT = applyLighting(this.bgCh), glow = LT.glow.strength > 0; // the lighting look for this frame (js/lighting.js)
-    drawStageParallax(c, this.bgCh, this.cam.x, this.cam.y, this.cam.z);
+    drawArena(c, this.bgCh, this.cam.x, this.cam.y, this.cam.z);
     if (glow) drawStageGlow(c, this, LT);
     this.drawAmbient(c);
     const fs = [this.active(0), this.active(1)].filter((f) => f.onField);
     // reflections
-    if (!Quality.low && stageTheme(this.bgCh).reflect) {
-      c.save(); c.beginPath(); c.rect(0, GROUND, W, H - GROUND + 40); c.clip(); c.translate(0, GROUND * 2); c.scale(1, -1);
+    if (!Quality.low && arenaOf(this.bgCh).reflect) {
+      c.save(); c.beginPath(); c.rect(this.cam.x - W / 2 - 30, GROUND, W + 60, H - GROUND + 40); c.clip(); c.translate(0, GROUND * 2); c.scale(1, -1);
       fs.forEach((f) => renderFighter(c, f, { alpha: 0.2, noFlash: true }));
       c.restore();
     }
@@ -543,7 +568,7 @@ const Battle = {
     if (this.cine) {
       order.filter((f) => f !== this.cine.f).forEach((f) => this.drawFighterFull(c, f));
       const k = clamp(this.cine.t / 0.15, 0, 1) * clamp((this.cine.dur - this.cine.t) / 0.15, 0, 1);
-      c.fillStyle = `rgba(4,6,14,${0.62 * k})`; c.fillRect(-50, -50, W + 100, H + 100);
+      c.fillStyle = `rgba(4,6,14,${0.62 * k})`; c.fillRect(this.cam.x - W / 2 - 50, -50, W + 100, H + 100);
       const f = this.cine.f, g = c.createRadialGradient(f.x, GROUND - f.y - 100, 10, f.x, GROUND - f.y - 100, 220);
       g.addColorStop(0, rgba(f.E.main, 0.45 * k)); g.addColorStop(1, rgba(f.E.main, 0)); c.fillStyle = g; c.fillRect(f.x - 240, GROUND - f.y - 340, 480, 480);
       if (glow) drawFighterGlow(c, f, this, LT);
@@ -561,7 +586,6 @@ const Battle = {
     drawFX(c, 'front');
     if (glow) drawGlowOver(c, this, LT);
     c.restore();
-    drawStageForeground(c, this.bgCh, this.cam.x, this.cam.z);
     if (this.flash > 0 && Feel.level) { c.fillStyle = rgba(this.flashColor || '#ffffff', Feel.flash(clamp(this.flash, 0, 0.35) * 1.6)); c.fillRect(0, 0, W, H); }
     if (this.hurtVig > 0) {
       const g = c.createRadialGradient(W / 2, H / 2, 260, W / 2, H / 2, 760); g.addColorStop(0, 'rgba(255,30,20,0)'); g.addColorStop(1, `rgba(255,30,20,${0.55 * this.hurtVig})`);
@@ -579,7 +603,7 @@ const Battle = {
     if (this.phase === 'end' && this.result.shown) this.drawResult(c);
   },
   drawAmbient(c) {
-    stageAmbient(c, stageTheme(this.bgCh).amb, this.time);
+    stageAmbient(c, arenaOf(this.bgCh).amb, this.time, this.cam.x - W / 2);
   },
   drawHUD(c) {
     UI.reset();

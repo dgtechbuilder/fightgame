@@ -1,27 +1,27 @@
 // Inkblade: Lighting looks for the fights (Flat, Key light, Fill + rim, Glow + fog), picked in Settings and saved per device.
 // Classic script (not a module): top-level names are shared with the other js/ files, loaded in order by index.html.
-// Everything here runs at draw time, so it may use names from later files (STAGE_LIGHT, HORIZON, PARALLAX, PU_BY...).
+// Everything here runs at draw time, so it may use names from later files (ARENAS, HORIZON, PU_BY...).
 'use strict';
 // ============================================================== looks
 // Same ids, labels and order in every Kunta Content game. Parameter names follow the shared lighting spec:
 //   ambient   0..1, how much even light there is (less ambient = darker feet and floor side)
-//   key       { color, intensity, dir }: the stage's main light; colour and side come from the stage (STAGE_LIGHT)
+//   key       { color, intensity, dir }: the stage's main light; colour and side come from the stage (ARENAS)
 //   fill      0..1, how much the side away from the key is lifted
 //   rim       { color, intensity, width }: bright edge on the key side of each fighter, in the light's colour
 //   glow      { strength }: bright things glow (hits, skills, ultimates, projectiles, power-ups, stage lights)
 //   fog       { color, near, far, density }: haze laid between the parallax layers, thicker on far layers
-// shadow (cast/contact strength) and vignette/stageKey are this renderer's own extras.
+// shadow (cast/contact strength) and stageKey are this renderer's own extras.
 const LIGHTING_KEY = 'inkblade-lighting';
 const LIGHTING_DEFAULT = 'rim'; // Fill + rim is the look the game already had (key shading plus a rim light)
 const LIGHTING_LOOKS = [
   { id: 'flat', label: 'Flat', ambient: 1, key: null, fill: 1, rim: null, glow: { strength: 0 }, fog: null,
-    shadow: null, vignette: false, stageKey: 0 },
+    shadow: null, stageKey: 0 },
   { id: 'key', label: 'Key light', ambient: 0.35, key: { intensity: 0.9 }, fill: 0.4, rim: null, glow: { strength: 0 }, fog: null,
-    shadow: { cast: 0.5, len: 1.6, w: 1.3, contact: 0.6 }, vignette: true, stageKey: 1, terminator: true },
+    shadow: { cast: 0.5, len: 1.6, w: 1.3, contact: 0.6 }, stageKey: 1, terminator: true },
   { id: 'rim', label: 'Fill + rim', ambient: 0.6, key: { intensity: 0.6 }, fill: 0.5, rim: { intensity: 1, width: 1 }, glow: { strength: 0 }, fog: null,
-    shadow: { cast: 0.34, len: 1, w: 1, contact: 0.5 }, vignette: true, stageKey: 0 },
+    shadow: { cast: 0.34, len: 1, w: 1, contact: 0.5 }, stageKey: 0 },
   { id: 'glow', label: 'Glow + fog', ambient: 0.6, key: { intensity: 0.6 }, fill: 0.5, rim: { intensity: 1.1, width: 1.15 }, glow: { strength: 1 },
-    fog: { near: 0.25, far: 1, density: 0.42 }, shadow: { cast: 0.34, len: 1, w: 1, contact: 0.5 }, vignette: true, stageKey: 0 },
+    fog: { near: 0.25, far: 1, density: 0.42 }, shadow: { cast: 0.34, len: 1, w: 1, contact: 0.5 }, stageKey: 0 },
 ];
 const LIGHTING_IDS = LIGHTING_LOOKS.map((l) => l.id);
 const Lighting = {
@@ -45,16 +45,16 @@ const r3 = (v) => Math.round(v * 1000) / 1000;
 // The look resolved for one stage: the stage's light side and colour filled in, the shading numbers worked out, and
 // every gradient made once (in unit space, stretched with transforms), so nothing is allocated while drawing.
 function lightingFor(id, ch) {
-  const k = ch % STAGE_LIGHT.length, ck = id + ':' + k;
+  const k = ch % ARENAS.length, ck = id + ':' + k;
   if (Lighting.cache[ck]) return Lighting.cache[ck];
-  const look = Lighting.look(id), SL = STAGE_LIGHT[k], dir = SL.dir || 1, col = SL.rim;
+  const look = Lighting.look(id), SL = ARENAS[k], dir = SL.dir || 1, col = SL.rim;
   const R = {
-    id: look.id, ambient: look.ambient, fill: look.fill, glow: look.glow, vignette: look.vignette, stageKey: look.stageKey,
+    id: look.id, ambient: look.ambient, fill: look.fill, glow: look.glow, stageKey: look.stageKey,
     key: look.key ? { color: col, intensity: look.key.intensity, dir } : null,
     rim: look.rim ? { color: col, intensity: look.rim.intensity, width: look.rim.width } : null,
     fog: null, shadow: look.shadow, shade: null, grad: {}, ch: k,
   };
-  const hz = stageLayers(k).haze || [200, 200, 210], haze = (a) => `rgba(${hz[0]},${hz[1]},${hz[2]},${a})`;
+  const hz = SL.haze, haze = (a) => `rgba(${hz[0]},${hz[1]},${hz[2]},${a})`;
   if (look.fog) R.fog = Object.assign({ color: haze(1) }, look.fog);
   const lin = (vertical, stops) => { const g = ctx.createLinearGradient(0, 0, vertical ? 0 : 1, vertical ? 1 : 0); stops.forEach(([o, s]) => g.addColorStop(o, s)); return g; };
   if (R.key) {
@@ -90,20 +90,19 @@ function fillUnit(c, g, x0, y0, x1, y1, vertical) {
   else { c.translate(x0, 0); c.scale(x1 - x0, 1); c.fillStyle = g; c.fillRect(0, y0, 1, y1 - y0); }
   c.restore();
 }
-// Fog over one parallax layer (called by drawStageParallax right after the layer is drawn). Depth: far 1, mid 0.6, near 0.3.
-const FOG_DEPTH = { far: 1, mid: 0.6, near: 0.3 };
-function drawLayerFog(c, LT, layer, py, cx, z) {
+// Fog over one arena layer (called by drawArena right after the layer is drawn). Low effects quality hazes the sky only.
+const FOG_DEPTH = { sky: 1, landmark: 0.5 };
+function drawLayerFog(c, LT, layer, cx, z) {
+  if (Quality.low && layer !== 'sky') return;
   const F = LT.fog, d = FOG_DEPTH[layer], t = clamp((d - F.near) / Math.max(0.01, F.far - F.near), 0, 1);
   const a = F.density * (0.25 + 0.75 * t); if (a <= 0.005) return;
-  const k = 1 - PARALLAX[layer], hw = W / 2 / z + 20;
-  c.globalAlpha = a; fillUnit(c, LT.grad.fog, cx - hw, 40 + py * k, cx + hw, HORIZON + 40 + py * k, true); c.globalAlpha = 1;
+  const hw = W / 2 / z + 20;
+  c.globalAlpha = a; fillUnit(c, LT.grad.fog, cx - hw, 40, cx + hw, HORIZON + 40, true); c.globalAlpha = 1;
 }
 function drawGroundMist(c, LT, cx, z) {
   const hw = W / 2 / z + 20;
   c.globalAlpha = LT.fog.density * 0.45; fillUnit(c, LT.grad.mist, cx - hw, HORIZON - 34, cx + hw, HORIZON + 46, true); c.globalAlpha = 1;
 }
-// Low effects quality: one fog band over the flat painting.
-function drawFogLow(c, LT) { c.globalAlpha = LT.fog.density * 0.6; fillUnit(c, LT.grad.fog, 0, 120, W, HORIZON + 50, true); c.globalAlpha = 1; }
 // Key light on the scenery (Key light look, high quality): darker on the side away from the light.
 function drawStageKey(c, LT, cx, cy, z) {
   const hw = W / 2 / z + 4, hh = H / 2 / z + 4;
@@ -134,25 +133,25 @@ function glowAt(c, col, x, y, r, a, sy = 1) {
   if (a <= 0.01 || r <= 1) return;
   c.globalAlpha = Math.min(1, a); c.drawImage(glowSprite(col), x - r, y - r * sy, r * 2, r * 2 * sy);
 }
-// Light sources painted into each stage (in the layer's own coordinates), so they bloom in Glow + fog.
+// Light sources painted into each stage's sky, so they bloom in Glow + fog: [layer speed, x, y, radius, colour, strength].
 const STAGE_GLOWS = [
-  [['far', 900, 330, 300, '#ffb35a', 0.55]],                                           // KUSHABA: low sun
-  [['mid', 645, 420, 240, '#c8f6ff', 0.32], ['near', 250, 300, 120, '#c8f6ff', 0.2], ['near', 1055, 320, 110, '#c8f6ff', 0.2]], // MAJI FALLS: spray
-  [['far', 420, 320, 270, '#ffc890', 0.6]],                                            // PWANI COAST: sunset
-  [['far', 1020, 90, 190, '#d8d0ff', 0.55]],                                           // MLIMA PASS: moon
-  [['far', 640, 160, 330, '#ffe2a0', 0.5]],                                            // JANGWANI: sun
-  [['far', 170, 20, 170, '#d8ffb0', 0.3], ['far', 610, 20, 170, '#d8ffb0', 0.3], ['far', 1050, 20, 170, '#d8ffb0', 0.3]], // MSITU: light shafts
-  [['far', 885, 140, 230, '#d4e0ff', 0.22, 'storm'], ['near', 180, 210, 70, '#ff4a3a', 0.45], ['near', 1100, 210, 70, '#ff4a3a', 0.45]], // KILELE
+  [[0.1, 800, 292, 300, '#ffb35a', 0.5]],                                            // KUSHABA: low sun
+  [[0.1, 340, 430, 260, '#c8f6ff', 0.25], [0.1, 940, 430, 260, '#c8f6ff', 0.25]],     // MAJI FALLS: spray
+  [[0.1, 560, 300, 250, '#ffc890', 0.5]],                                            // PWANI COAST: sunset
+  [[0.1, 960, 118, 190, '#d8d0ff', 0.5]],                                            // MLIMA PASS: moon
+  [[0.1, 360, 150, 220, '#ffe2a0', 0.45]],                                           // JANGWANI: sun
+  [[0.1, 650, 196, 270, '#d8ffb0', 0.35]],                                           // MSITU: sun through the trees
+  [[0.1, 640, 300, 240, '#ffd9bd', 0.4, 'storm']],                                   // KILELE: storm light
 ];
 function drawStageGlow(c, B, LT) {
   const list = STAGE_GLOWS[LT.ch]; if (!list) return;
-  const t = B.time || 0, px = Quality.low ? 0 : B.cam.x - W / 2, py = Quality.low ? 0 : B.cam.y - H / 2, s = LT.glow.strength;
+  const t = B.time || 0, px = B.cam.x - W / 2, s = LT.glow.strength;
   c.save(); c.globalCompositeOperation = 'lighter';
   for (let i = 0; i < list.length; i++) {
-    const [layer, x, y, r, col, a, kind] = list[i], k = 1 - PARALLAX[layer];
+    const [layer, x, y, r, col, a, kind] = list[i], k = 1 - layer;
     let al = a * s * (0.86 + 0.14 * Math.sin(t * 1.3 + i * 2));
     if (kind === 'storm') { const ph = t % 6.5; if (ph < 0.18) al += 0.7 * (1 - ph / 0.18); }
-    glowAt(c, col, x + px * k, y + py * k, r, al);
+    glowAt(c, col, x + px * k, y, r, al);
   }
   c.restore();
 }

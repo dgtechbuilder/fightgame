@@ -197,7 +197,24 @@ try {
     const missing = fired.filter((g) => g.missing.length);
     check('desktop: every enemy\'s timed powers fire', missing.length === 0, JSON.stringify(missing));
 
-    // Backdrops: each of the seven stages is its own painting.
+    // Arenas: every picture tile loads, and each of the seven stages is its own painting.
+    const painted = await page.evaluate(async () => { const r = []; for (let ch = 0; ch < 7; ch++) r.push(await window.__inkblade.stageBG(ch).ready); return r; });
+    check('desktop: all arena pictures load', painted.every(Boolean), painted.join());
+    // Wide level: a fighter can walk from wall to wall, both fighters stay in view, and the camera stays inside the level.
+    const walk = await page.evaluate(async () => {
+      const I = window.__inkblade, B = I.Battle; I.Game.toBattle(null, 'training'); B.phase = 'play'; B.dummy = 0;
+      const out = { min: 1e9, max: -1e9, seen: true, cam: true };
+      for (const dir of [-1, 1]) for (let i = 0; i < 60 * 20; i++) {
+        const [a, b] = [B.active(0), B.active(1)];
+        a.vx = b.vx = dir * 400; a.state = b.state = 'walk'; const x0 = [a.x, b.x];
+        a.x = Math.max(I.LEVEL.x0 + 70, Math.min(I.LEVEL.x1 - 70, a.x + dir * 7)); b.x = Math.max(I.LEVEL.x0 + 70, Math.min(I.LEVEL.x1 - 70, b.x + dir * (i % 90 < 45 ? 2 : 9)));
+        B.separate(a, b, 1 / 60); B.leash(a, b, x0[0], x0[1]); B.update(1 / 60);
+        const hw = 640 / B.cam.z; for (const f of [a, b]) { out.min = Math.min(out.min, f.x); out.max = Math.max(out.max, f.x); if (Math.abs(f.x - B.cam.x) > hw) out.seen = false; }
+        if (B.cam.x - hw < I.LEVEL.x0 - 0.01 || B.cam.x + hw > I.LEVEL.x1 + 0.01) out.cam = false;
+      }
+      return out;
+    });
+    check('desktop: fighters can cross the whole three-screen level', walk.min === -1210 && walk.max === 2490 && walk.seen && walk.cam && errors.length === 0, JSON.stringify(walk));
     const looks = await page.evaluate(() => {
       const I = window.__inkblade;
       return [0, 1, 2, 3, 4, 5, 6].map((ch) => {
@@ -285,12 +302,14 @@ try {
     await touch('touchStart', [{ x: stick.x, y: stick.y, id: 1 }]);
     await touch('touchMove', [{ x: stick.x + 40, y: stick.y, id: 1 }]);
     await sleep(900);
+    // the dummy heals once it is left alone for a moment, and it isn't pinned on a wall in the wide level, so keep the lowest health seen
+    let low = hp0;
     for (let i = 0; i < 20; i++) {
       await touch('touchStart', [{ x: stick.x + 40, y: stick.y, id: 1 }, { x: atk.x, y: atk.y, id: 2 }]); await sleep(40);
-      await touch('touchEnd', [{ x: stick.x + 40, y: stick.y, id: 1 }]); await sleep(90);
+      await touch('touchEnd', [{ x: stick.x + 40, y: stick.y, id: 1 }]); await sleep(90); low = Math.min(low, await stamp());
     }
     await touch('touchEnd', []);
-    check('phone: touch attack button lands hits', (await stamp()) < hp0 && errors.length === 0, errors.at(-1));
+    check('phone: touch attack button lands hits', low < hp0 && errors.length === 0, errors.at(-1));
     const canvasOk = await page.evaluate(() => { const c = document.getElementById('game'); return c.width > 0 && c.height > 0; });
     check('phone: canvas fills the screen', canvasOk);
     check('phone: no JS errors', errors.length === 0, errors.join(' | '));

@@ -15,7 +15,7 @@ const PU_BY = Object.fromEntries(POWERUPS.map((p) => [p.k, p]));
 const PU_LIFE = 9; // seconds an item waits on the ground
 function spawnPowerup(B, k, x) {
   const d = k ? PU_BY[k] : pick(POWERUPS);
-  B.pu.item = { k: d.k, x: x != null ? x : rand(LEFT + 140, RIGHT - 140), y: 560, vy: 0, t: 0, landed: false };
+  B.pu.item = { k: d.k, x: x != null ? x : B.cam.x + rand(-430, 430), y: 560, vy: 0, t: 0, landed: false };
 }
 function grantPowerup(B, f, k) {
   const d = PU_BY[k];

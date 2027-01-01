@@ -137,7 +137,7 @@ const Voice = {
       try { cur.g.gain.cancelScheduledValues(now); cur.g.gain.setTargetAtTime(0, now, 0.012); } catch (e) { /* ignore */ }
     } else if (this.live >= 4 && pri < 4) return;
     const line = pick(LINES[kind]), prof = this.profile(f);
-    const pan = typeof W === 'number' ? clamp((f.x - W / 2) / (W / 2), -1, 1) * 0.45 : 0;
+    const pan = typeof Battle !== 'undefined' && Battle.cam ? clamp((f.x - Battle.cam.x) / (W / 2), -1, 1) * 0.45 : 0;
     try {
       const out = ac.createGain(); out.gain.value = 1;
       let node = out;
